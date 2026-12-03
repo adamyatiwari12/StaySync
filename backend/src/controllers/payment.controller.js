@@ -1,6 +1,10 @@
 const Payment = require("../models/Payment");
 const razorpay = require("../config/razorpay");
 const crypto = require("crypto");
+const { CheckoutService, CheckoutError } = require("../services/checkout.service");
+
+const checkoutService = new CheckoutService(Payment, razorpay.orders);
+const checkoutErrorStatus = { not_found: 404, invalid_amount: 400, bill_changed: 409 };
 
 const createPayment = async (req, res) => {
   try {
@@ -81,33 +85,17 @@ const deletePayment = async (req, res) => {
 
 const createRazorpayOrder = async (req, res) => {
   try {
-    const payment = await Payment.findOne({
-      _id: req.params.id,
+    const order = await checkoutService.createOrder({
+      paymentId: req.params.id,
       stayId: req.user.stayId,
       tenantId: req.user.userId,
-      status: "pending",
     });
 
-    if (!payment) {
-      return res.status(404).json({ message: "Payment not found" });
-    }
-
-    const order = await razorpay.orders.create({
-      amount: payment.amount * 100,
-      currency: "INR",
-      receipt: `receipt_${payment._id}`,
-    });
-
-    payment.razorpayOrderId = order.id;
-    await payment.save();
-
-    res.json({
-      orderId: order.id,
-      amount: order.amount,
-      currency: order.currency,
-      key: process.env.RAZORPAY_KEY_ID,
-    });
+    res.json({ ...order, key: process.env.RAZORPAY_KEY_ID });
   } catch (error) {
+    if (error instanceof CheckoutError) {
+      return res.status(checkoutErrorStatus[error.code]).json({ message: error.message });
+    }
     console.error("Razorpay Order Error:", error);
     res.status(500).json({ message: "Failed to create order" });
   }

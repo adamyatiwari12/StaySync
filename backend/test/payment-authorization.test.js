@@ -75,10 +75,14 @@ test("billing authorization", async t => {
   });
 
   await t.test("only the resident who owns a pending bill can start checkout", async checkout => {
-    const bill = { _id: paymentId, stayId, tenantId, status: "pending", amount: 100, save: async () => {} };
-    findOne.mock.mockImplementation(async filter =>
-      Object.entries(filter).every(([key, value]) => bill[key] === value) ? bill : null
-    );
+    const bill = { _id: paymentId, stayId, tenantId, status: "pending", amount: 100 };
+    const matchesBill = filter => Object.entries(filter).every(([key, value]) => (bill[key] ?? null) === value);
+    findOne.mock.mockImplementation(async filter => matchesBill(filter) ? bill : null);
+    checkout.mock.method(Payment, "findOneAndUpdate", async (filter, update) => {
+      if (!matchesBill(filter)) return null;
+      Object.assign(bill, update.$set);
+      return bill;
+    });
 
     const razorpay = require("../src/config/razorpay");
     const createOrder = checkout.mock.method(razorpay.orders, "create", async ({ amount, currency }) => ({

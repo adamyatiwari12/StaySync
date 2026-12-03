@@ -47,6 +47,8 @@ const paymentSchema = new mongoose.Schema(
       default: null
     },
 
+    razorpayOrderId: String,
+
     paymentMethod: {
       type: String,
       enum: ["cash", "upi", "bank_transfer", "razorpay", "manual"],
@@ -59,6 +61,10 @@ const paymentSchema = new mongoose.Schema(
 paymentSchema.index(
   { stayId: 1, tenantId: 1, month: 1, year: 1 },
   { unique: true }
+);
+paymentSchema.index(
+  { razorpayOrderId: 1 },
+  { unique: true, partialFilterExpression: { razorpayOrderId: { $type: "string" } } }
 );
 
 module.exports = mongoose.model("Payment", paymentSchema);
