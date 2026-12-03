@@ -1,5 +1,8 @@
 const User = require("../models/User");
 const Room = require("../models/Room");
+const RoomService = require("../services/room.service");
+
+const roomService = new RoomService(Room);
 
 const createRoom = async (req, res) => {
   try {
@@ -11,25 +14,13 @@ const createRoom = async (req, res) => {
       });
     }
 
-    const existingRoom = await Room.findOne({
-      roomNumber,
-      stayId: req.user.stayId
+    const room = await roomService.createRoom(req.user.stayId, {
+      roomNumber, floor, capacity, rentAmount
     });
 
-    if (existingRoom) {
+    if (!room) {
       return res.status(409).json({ message: "Room already exists" });
     }
-
-    const room = await Room.create({
-      roomNumber,
-      floor,
-      capacity,
-      rentAmount,
-      tenants: [],
-      occupiedCount: 0,
-      isAvailable: true,
-      stayId: req.user.stayId
-    });
 
     res.status(201).json({
       message: "Room created successfully",
