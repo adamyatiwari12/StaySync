@@ -71,6 +71,20 @@ Send a JSON body with `token`, `username`, `password`, `stayName`, and `stayCode
 
 The invitee's account uses the email on the invitation. StaySync creates the PG, creates its first admin, and marks the invitation accepted in one transaction. The response includes the new PG and a normal admin session. If the PG code is taken, choose another and submit the same invitation again. After a successful redemption, the admin can also sign in with their email, password, and PG code.
 
+### Manage co-admins for an existing PG
+
+The first PG admin can manage co-admins. In older PGs with no creator recorded, the earliest active admin has that responsibility. The authenticated session determines the PG for each management request.
+
+| Method | Endpoint | What it does |
+| --- | --- | --- |
+| GET | `/api/pg-admins` | Lists active co-admins. |
+| GET | `/api/pg-admins/invitations` | Lists invitation history for this PG. |
+| POST | `/api/pg-admins/invitations` | Issues a 72-hour invitation for the submitted `email`. |
+| POST | `/api/pg-admins/invitations/:id/revoke` | Revokes a pending invitation. |
+| POST | `/api/pg-admins/:id/revoke` | Removes co-admin access and invalidates existing sessions. |
+
+An invitee sends `token`, `username`, and `password` to `POST /api/auth/co-admin-onboarding`. New users choose their own password. Existing PG users use their current password, and their username is taken from their account. Removing a co-admin restores resident access for previously promoted residents and disables accounts created for co-admin access. A disabled co-admin can accept a new invitation with their existing password.
+
 ## Complaint triage
 
 Set `OPENAI_API_KEY` in the backend environment to enable `POST /api/complaints/:id/triage` for a property admin. It returns a suggested priority, reason, next action, draft reply, and supporting complaint records. `OPENAI_TRIAGE_MODEL` optionally overrides the default `gpt-5.4-mini` model.

@@ -24,7 +24,9 @@ class GoogleAuthService {
     const stay = await this.stayModel.findOne({ code }).select("_id");
     if (!stay) throw new GoogleAuthError("invalid_pg", "Invalid PG code");
 
-    const user = await this.userModel.findOne({ stayId: stay._id, role: { $in: pgRoles }, googleSubject: identity.sub })
+    const user = await this.userModel.findOne({
+      stayId: stay._id, role: { $in: pgRoles }, googleSubject: identity.sub, disabledAt: null,
+    })
       .select("username email role stayId +sessionVersion");
     if (!user) {
       throw new GoogleAuthError("not_linked", "Sign in with your password and link Google in your profile first");
@@ -33,7 +35,7 @@ class GoogleAuthService {
   }
 
   async isLinked({ userId, stayId }) {
-    return Boolean(await this.userModel.exists({ _id: userId, stayId, googleSubject: { $type: "string" } }));
+    return Boolean(await this.userModel.exists({ _id: userId, stayId, disabledAt: null, googleSubject: { $type: "string" } }));
   }
 
   async linkAccount({ userId, stayId, password, credential }) {
@@ -41,7 +43,7 @@ class GoogleAuthService {
       throw new GoogleAuthError("invalid_input", "Your current StaySync password is required");
     }
     const identity = await this.#verifyCredential(credential);
-    const user = await this.userModel.findOne({ _id: userId, stayId }).select("email password +googleSubject");
+    const user = await this.userModel.findOne({ _id: userId, stayId, disabledAt: null }).select("email password +googleSubject");
     if (!user || !(await this.comparePassword(password, user.password))) {
       throw new GoogleAuthError("invalid_password", "Current password is incorrect");
     }
@@ -53,7 +55,7 @@ class GoogleAuthService {
       throw new GoogleAuthError("invalid_input", "Use a verified Google email that matches this StaySync account");
     }
 
-    const currentAccount = { _id: userId, stayId, email: user.email, password: user.password };
+    const currentAccount = { _id: userId, stayId, disabledAt: null, email: user.email, password: user.password };
     try {
       const result = await this.userModel.updateOne(
         { ...currentAccount, googleSubject: null },

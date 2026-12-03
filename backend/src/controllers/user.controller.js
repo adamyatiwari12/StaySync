@@ -108,7 +108,7 @@ const changePassword = async (req, res) => {
 
     const password = await bcrypt.hash(newPassword, isSuperAdmin ? 12 : 10);
     const updated = await User.findOneAndUpdate(
-      { _id: user._id, password: user.password },
+      { _id: user._id, password: user.password, disabledAt: null },
       { $set: { password }, $inc: { sessionVersion: 1 } },
       { returnDocument: "after" }
     ).select("role stayId +sessionVersion");

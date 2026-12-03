@@ -30,12 +30,12 @@ const protect = async (req, res, next) => {
 
   let user;
   try {
-    user = await User.findById(decoded.userId).select("role stayId +sessionVersion").lean();
+    user = await User.findById(decoded.userId).select("role stayId +sessionVersion +disabledAt").lean();
   } catch {
     return res.status(500).json({ message: "Unable to verify session" });
   }
 
-  if (!user || (user.sessionVersion ?? 0) !== sessionVersion || user.role !== decoded.role ||
+  if (!user || user.disabledAt != null || (user.sessionVersion ?? 0) !== sessionVersion || user.role !== decoded.role ||
       String(user.stayId ?? "") !== String(decoded.stayId ?? "")) {
     return res.status(401).json({ message: "Session no longer valid; sign in again" });
   }

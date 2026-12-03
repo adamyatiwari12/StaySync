@@ -109,4 +109,12 @@ test("Google account linking and sign-in", { skip: !mongoUri && "Set TEST_MONGO_
     const secondUser = await passwordSignIn(newEmail);
     assert.equal((await link(secondUser.body.token, "differentEmail")).status, 409);
   });
+
+  await t.test("a linked but disabled account cannot sign in through Google or reuse its session", async () => {
+    const login = await googleSignIn("matching");
+    assert.equal(login.status, 200);
+    await User.updateOne({ _id: resident._id }, { $set: { disabledAt: new Date() } });
+    assert.equal((await googleSignIn("matching")).status, 403);
+    assert.equal((await request("GET", "/users/profile", { token: login.body.token })).status, 401);
+  });
 });

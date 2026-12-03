@@ -89,6 +89,7 @@ const signIn = async (req, res) => {
       email,
       stayId: stay._id,
       role: { $in: pgRoles },
+      disabledAt: null,
     }).select("+sessionVersion");
 
     return await sendPasswordSession(res, user, password);
@@ -110,6 +111,7 @@ const signInAsSuperAdmin = async (req, res) => {
       email: email.trim().toLowerCase(),
       role: roles.SUPER_ADMIN,
       stayId: null,
+      disabledAt: null,
     }).select("+sessionVersion");
     return await sendPasswordSession(res, user, password);
   } catch {

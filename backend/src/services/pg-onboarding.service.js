@@ -1,6 +1,6 @@
 const bcrypt = require("bcrypt");
 const { Types } = require("mongoose");
-const hashInvitationToken = require("../auth/invitation-token");
+const { hashInvitationToken, isInvitationToken } = require("../auth/invitation-token");
 const { roles } = require("../auth/roles");
 const { validatePasswordStrength } = require("../utils/passwordValidator");
 
@@ -27,7 +27,7 @@ class PgOnboardingService {
   }
 
   async redeem({ token, username, password, stayName, stayCode, address }) {
-    if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    if (!isInvitationToken(token)) {
       throw new PgOnboardingError("invalid_input", "A valid invitation token is required");
     }
 

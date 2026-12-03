@@ -7,6 +7,7 @@ const complaintRoutes = require("./routes/complaint.routes");
 const paymentRoutes = require("./routes/payment.routes");
 const bootstrapRoutes = require("./routes/bootstrap.routes");
 const superAdminRoutes = require("./routes/superadmin.routes");
+const pgAdminsRoutes = require("./routes/pg-admins.routes");
 
 
 const app = express();
@@ -24,6 +25,7 @@ app.use("/api/complaints",complaintRoutes);
 app.use("/api/payments",paymentRoutes);
 app.use("/api/bootstrap", bootstrapRoutes);
 app.use("/api/superadmin", superAdminRoutes);
+app.use("/api/pg-admins", pgAdminsRoutes);
 
 app.get('/', (req, res) => {
   res.send('API Running');
