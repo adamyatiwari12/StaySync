@@ -16,7 +16,8 @@ test("billing authorization", async t => {
     populate() { return this; },
     sort() { return []; },
   }));
-  const findOne = t.mock.method(Payment, "findOne", async () => ({ save: async () => {} }));
+  const findOne = t.mock.method(Payment, "findOne", async () => null);
+  const findOneAndUpdate = t.mock.method(Payment, "findOneAndUpdate", async () => ({ status: "paid" }));
   const findOneAndDelete = t.mock.method(Payment, "findOneAndDelete", async () => ({}));
 
   const app = express();
@@ -53,7 +54,7 @@ test("billing authorization", async t => {
     { method: "POST", path: "", modelMethod: create, success: 201,
       body: { tenantId, roomId, amount: 100, month: 1, year: 2026 } },
     { method: "GET", path: "", modelMethod: find, success: 200 },
-    { method: "PATCH", path: `/${paymentId}/pay`, modelMethod: findOne, success: 200 },
+    { method: "PATCH", path: `/${paymentId}/pay`, modelMethod: findOneAndUpdate, success: 200 },
     { method: "DELETE", path: `/${paymentId}`, modelMethod: findOneAndDelete, success: 200 },
   ];
 
@@ -78,7 +79,7 @@ test("billing authorization", async t => {
     const bill = { _id: paymentId, stayId, tenantId, status: "pending", amount: 100 };
     const matchesBill = filter => Object.entries(filter).every(([key, value]) => (bill[key] ?? null) === value);
     findOne.mock.mockImplementation(async filter => matchesBill(filter) ? bill : null);
-    checkout.mock.method(Payment, "findOneAndUpdate", async (filter, update) => {
+    findOneAndUpdate.mock.mockImplementation(async (filter, update) => {
       if (!matchesBill(filter)) return null;
       Object.assign(bill, update.$set);
       return bill;

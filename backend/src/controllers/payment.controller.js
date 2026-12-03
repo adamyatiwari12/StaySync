@@ -1,10 +1,18 @@
 const Payment = require("../models/Payment");
 const razorpay = require("../config/razorpay");
-const crypto = require("crypto");
+const { isObjectIdOrHexString } = require("mongoose");
 const { CheckoutService, CheckoutError } = require("../services/checkout.service");
 
-const checkoutService = new CheckoutService(Payment, razorpay.orders);
-const checkoutErrorStatus = { not_found: 404, invalid_amount: 400, bill_changed: 409 };
+const checkoutService = new CheckoutService(Payment, razorpay, process.env.RAZORPAY_KEY_SECRET);
+const checkoutErrorStatus = { not_found: 404, invalid_amount: 400, invalid_payment: 400, bill_changed: 409 };
+
+function sendCheckoutError(res, error, message) {
+  if (error instanceof CheckoutError) {
+    return res.status(checkoutErrorStatus[error.code]).json({ message: error.message });
+  }
+  console.error(message, error.message);
+  return res.status(500).json({ message });
+}
 
 const createPayment = async (req, res) => {
   try {
@@ -53,20 +61,17 @@ const getAllPayments = async (req, res) => {
 };
 
 const markPaymentAsPaid = async (req, res) => {
-  const payment = await Payment.findOne({
-    _id: req.params.id,
-    stayId: req.user.stayId,
-  });
+  const filter = { _id: req.params.id, stayId: req.user.stayId };
+  const payment = await Payment.findOneAndUpdate(
+    { ...filter, status: "pending" },
+    { $set: { status: "paid", paidAt: new Date(), paymentMethod: "manual" } },
+    { returnDocument: "after" }
+  ) || await Payment.findOne(filter);
 
   if (!payment) {
     return res.status(404).json({ message: "Payment not found" });
   }
 
-  payment.status = "paid";
-  payment.paidAt = new Date();
-  payment.paymentMethod = "manual";
-
-  await payment.save();
   res.json(payment);
 };
 
@@ -93,11 +98,7 @@ const createRazorpayOrder = async (req, res) => {
 
     res.json({ ...order, key: process.env.RAZORPAY_KEY_ID });
   } catch (error) {
-    if (error instanceof CheckoutError) {
-      return res.status(checkoutErrorStatus[error.code]).json({ message: error.message });
-    }
-    console.error("Razorpay Order Error:", error);
-    res.status(500).json({ message: "Failed to create order" });
+    sendCheckoutError(res, error, "Failed to create order");
   }
 };
 
@@ -105,46 +106,21 @@ const verifyRazorpayPayment = async (req, res) => {
   try {
     const {
       paymentId,
-      razorpay_payment_id,
-      razorpay_order_id,
-      razorpay_signature,
-    } = req.body;
+      razorpay_payment_id: razorpayPaymentId,
+      razorpay_order_id: orderId,
+      razorpay_signature: signature,
+    } = req.body || {};
+    if (!isObjectIdOrHexString(paymentId)) {
+      return res.status(400).json({ message: "Invalid payment ID" });
+    }
 
-    const payment = await Payment.findOne({
-      _id: paymentId,
-      stayId: req.user.stayId,
-      tenantId: req.user.userId,
+    const outcome = await checkoutService.verifyPayment({
+      paymentId, stayId: req.user.stayId, tenantId: req.user.userId, orderId, razorpayPaymentId, signature,
     });
 
-    if (!payment) {
-      return res.status(404).json({ message: "Payment not found" });
-    }
-
-    if (payment.status === "paid") {
-      return res.json({ message: "Already paid" });
-    }
-
-    const expectedSignature = crypto
-      .createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
-      .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-      .digest("hex");
-
-    if (expectedSignature !== razorpay_signature) {
-      return res.status(400).json({ message: "Invalid signature" });
-    }
-
-    payment.status = "paid";
-    payment.paidAt = new Date();
-    payment.razorpayPaymentId = razorpay_payment_id;
-    payment.razorpaySignature = razorpay_signature;
-    payment.paymentMethod = "razorpay"; // Using consistent 'razorpay'
-
-    await payment.save();
-
-    res.json({ message: "Payment successful" });
+    res.json({ message: outcome === "already_paid" ? "Already paid" : "Payment successful" });
   } catch (error) {
-    console.error("Razorpay Verify Error:", error);
-    res.status(500).json({ message: "Payment verification failed" });
+    sendCheckoutError(res, error, "Payment verification failed");
   }
 };
 

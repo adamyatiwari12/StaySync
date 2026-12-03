@@ -1,4 +1,4 @@
-const { randomBytes } = require("node:crypto");
+const { createHmac, randomBytes, timingSafeEqual } = require("node:crypto");
 
 const currency = "INR";
 
@@ -9,10 +9,19 @@ class CheckoutError extends Error {
   }
 }
 
+function billAmountInPaise(bill) {
+  const amount = Math.round(bill.amount * 100);
+  if (!Number.isSafeInteger(amount) || amount <= 0) {
+    throw new CheckoutError("invalid_amount", "Invalid bill amount");
+  }
+  return amount;
+}
+
 class CheckoutService {
-  constructor(paymentModel, orderGateway) {
+  constructor(paymentModel, gateway, keySecret) {
     this.paymentModel = paymentModel;
-    this.orderGateway = orderGateway;
+    this.gateway = gateway;
+    this.keySecret = keySecret;
   }
 
   async createOrder({ paymentId, stayId, tenantId }) {
@@ -22,15 +31,12 @@ class CheckoutService {
       throw new CheckoutError("not_found", "Payment not found");
     }
 
-    const amount = Math.round(bill.amount * 100);
-    if (!Number.isSafeInteger(amount) || amount <= 0) {
-      throw new CheckoutError("invalid_amount", "Invalid bill amount");
-    }
+    const amount = billAmountInPaise(bill);
     if (bill.razorpayOrderId) {
       return { orderId: bill.razorpayOrderId, amount, currency };
     }
 
-    const order = await this.orderGateway.create({
+    const order = await this.gateway.orders.create({
       amount,
       currency,
       receipt: `bill_${bill._id}_${randomBytes(5).toString("hex")}`,
@@ -52,6 +58,61 @@ class CheckoutService {
     }
 
     return { orderId: current.razorpayOrderId, amount, currency };
+  }
+
+  async verifyPayment({ paymentId, stayId, tenantId, orderId, razorpayPaymentId, signature }) {
+    if (typeof orderId !== "string" || !orderId ||
+        typeof razorpayPaymentId !== "string" || !razorpayPaymentId ||
+        typeof signature !== "string" || signature.length !== 64 || /[^a-f0-9]/i.test(signature)) {
+      throw new CheckoutError("invalid_payment", "Invalid payment confirmation");
+    }
+
+    const ownedBill = { _id: paymentId, stayId, tenantId };
+    const bill = await this.paymentModel.findOne(ownedBill);
+    if (!bill) throw new CheckoutError("not_found", "Payment not found");
+
+    if (!bill.razorpayOrderId || bill.razorpayOrderId !== orderId) {
+      throw new CheckoutError("invalid_payment", "Order does not match this bill");
+    }
+    const expectedSignature = createHmac("sha256", this.keySecret)
+      .update(`${bill.razorpayOrderId}|${razorpayPaymentId}`).digest();
+    if (!timingSafeEqual(expectedSignature, Buffer.from(signature, "hex"))) {
+      throw new CheckoutError("invalid_payment", "Invalid signature");
+    }
+
+    if (bill.status === "paid") {
+      if (bill.razorpayPaymentId === razorpayPaymentId) return "already_paid";
+      throw new CheckoutError("bill_changed", "Bill is already marked as paid");
+    }
+
+    const amount = billAmountInPaise(bill);
+    const payment = await this.gateway.payments.fetch(razorpayPaymentId);
+    if (payment?.id !== razorpayPaymentId || payment.order_id !== bill.razorpayOrderId ||
+        payment.amount !== amount || payment.currency !== currency) {
+      throw new CheckoutError("invalid_payment", "Payment details do not match this bill");
+    }
+    if (payment.status !== "captured" || payment.amount_refunded !== 0) {
+      throw new CheckoutError("bill_changed", "Payment must be captured and unrefunded to settle the bill");
+    }
+
+    try {
+      const settled = await this.paymentModel.findOneAndUpdate(
+        { ...ownedBill, status: "pending", razorpayOrderId: bill.razorpayOrderId, amount: bill.amount },
+        { $set: { status: "paid", paidAt: new Date(), paymentMethod: "razorpay", razorpayPaymentId } }
+      );
+      if (settled) return "settled";
+    } catch (error) {
+      if (error.code === 11000 && error.keyPattern?.razorpayPaymentId) {
+        throw new CheckoutError("bill_changed", "Payment has already been applied to a bill");
+      }
+      throw error;
+    }
+
+    const current = await this.paymentModel.findOne(ownedBill);
+    if (current?.status === "paid" && current.razorpayPaymentId === razorpayPaymentId) {
+      return "already_paid";
+    }
+    throw new CheckoutError("bill_changed", "Bill changed; refresh payment status");
   }
 }
 
