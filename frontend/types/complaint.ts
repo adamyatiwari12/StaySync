@@ -40,6 +40,14 @@ export interface ComplaintTriageRecommendation {
   evidence: ComplaintTriageEvidence[];
 }
 
+export interface ComplaintTriageJob {
+  jobId: number;
+  status: "pending" | "claimed" | "running" | "retrying" | "succeeded" | "failed";
+  workerId: string | null;
+  attempts: number;
+  recommendation?: ComplaintTriageRecommendation;
+}
+
 export interface CreateComplaintData {
   category: string;
   description: string;

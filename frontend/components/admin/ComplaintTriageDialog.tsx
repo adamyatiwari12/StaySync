@@ -3,14 +3,23 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Sparkles, X } from "lucide-react";
 import { getErrorMessage } from "@/lib/getErrorMessage";
-import { requestComplaintTriage } from "@/services/complaint.services";
-import type { Complaint, ComplaintTriagePriority, ComplaintTriageRecommendation } from "@/types/complaint";
+import { getComplaintTriageJob, requestComplaintTriage } from "@/services/complaint.services";
+import type { Complaint, ComplaintTriageJob, ComplaintTriagePriority, ComplaintTriageRecommendation } from "@/types/complaint";
 
 const priorityColors: Record<ComplaintTriagePriority, string> = {
   low: "bg-background-muted text-text-secondary",
   normal: "bg-primary/10 text-primary-dark",
   high: "bg-warning/15 text-amber-900",
   urgent: "bg-error/10 text-red-800",
+};
+
+const jobMessages: Record<ComplaintTriageJob["status"], string> = {
+  pending: "Queued for a worker…",
+  claimed: "A worker picked up the complaint…",
+  running: "Generating recommendation…",
+  retrying: "Waiting to retry…",
+  succeeded: "Recommendation ready",
+  failed: "Recommendation failed",
 };
 
 interface Props {
@@ -24,6 +33,9 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
   const priorityHeading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
   const [recommendation, setRecommendation] = useState<ComplaintTriageRecommendation | null>(null);
+  const requestId = useRef<string | null>(null);
+  const jobId = useRef<number | null>(null);
+  const [job, setJob] = useState<ComplaintTriageJob | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -45,8 +57,33 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
     setError("");
     setLoading(true);
     try {
-      const { data } = await requestComplaintTriage(complaint._id, controller.signal);
-      setRecommendation(data);
+      if (jobId.current === null) {
+        requestId.current ??= crypto.randomUUID();
+        const { data } = await requestComplaintTriage(complaint._id, requestId.current, controller.signal);
+        if (!("jobId" in data)) {
+          setRecommendation(data);
+          return;
+        }
+        jobId.current = data.jobId;
+        setJob(data);
+      }
+
+      const deadline = Date.now() + 120_000;
+      while (!controller.signal.aborted && Date.now() < deadline) {
+        const { data } = await getComplaintTriageJob(complaint._id, jobId.current, controller.signal);
+        setJob(data);
+        if (data.recommendation) {
+          setRecommendation(data.recommendation);
+          return;
+        }
+        if (data.status === "failed") {
+          jobId.current = null;
+          requestId.current = null;
+          throw new Error("Triage failed. Try again to start a new job.");
+        }
+        await new Promise(resolve => setTimeout(resolve, 750));
+      }
+      if (!controller.signal.aborted) throw new Error("Triage is taking longer than expected. Retry to check its status.");
     } catch (err: unknown) {
       if (!controller.signal.aborted) setError(getErrorMessage(err));
     } finally {
@@ -82,6 +119,12 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
       <p className="mt-4 max-h-32 overflow-y-auto whitespace-pre-wrap wrap-break-word rounded-lg bg-background-muted p-3 text-sm">
         {complaint.description}
       </p>
+
+      {job && (
+        <p className="mt-2 text-xs text-text-secondary">
+          Job #{job.jobId}{job.workerId ? " · " + job.workerId : ""}{job.attempts ? " · Attempt " + job.attempts : ""}
+        </p>
+      )}
 
       {recommendation ? (
         <div className="mt-5 space-y-5">
@@ -147,7 +190,11 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
               )}
               {error ? "Retry triage" : "Generate recommendation"}
             </button>
-            {loading && <p role="status" className="text-sm text-text-secondary">Reviewing complaint…</p>}
+            {loading && (
+              <p role="status" className="text-sm text-text-secondary">
+                {job ? jobMessages[job.status] : "Requesting recommendation…"}
+              </p>
+            )}
           </div>
         </div>
       )}
