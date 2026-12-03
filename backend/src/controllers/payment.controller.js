@@ -79,11 +79,12 @@ const deletePayment = async (req, res) => {
   res.json({ message: "Payment deleted" });
 };
 
-  const createRazorpayOrder = async (req, res) => {
+const createRazorpayOrder = async (req, res) => {
   try {
     const payment = await Payment.findOne({
       _id: req.params.id,
       stayId: req.user.stayId,
+      tenantId: req.user.userId,
       status: "pending",
     });
 

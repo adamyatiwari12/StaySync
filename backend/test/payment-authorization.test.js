@@ -6,7 +6,7 @@ const express = require("express");
 const Payment = require("../src/models/Payment");
 const generateToken = require("../src/utils/generateToken");
 
-test("billing administration requires an admin role", async t => {
+test("billing authorization", async t => {
   process.env.JWT_SECRET = randomUUID();
   process.env.RAZORPAY_KEY_ID = "unused-test-key";
   process.env.RAZORPAY_KEY_SECRET = "unused-test-secret";
@@ -32,11 +32,12 @@ test("billing administration requires an admin role", async t => {
   const roomId = "507f1f77bcf86cd799439014";
   const paymentId = "507f1f77bcf86cd799439015";
 
-  async function request(method, path, role, body) {
+  async function request(method, path, {
+    role, body, userId = role === "admin" ? adminId : tenantId, propertyId = stayId,
+  } = {}) {
     const headers = { "Content-Type": "application/json" };
     if (role) {
-      const userId = role === "admin" ? adminId : tenantId;
-      headers.Authorization = `Bearer ${generateToken({ userId, role, stayId })}`;
+      headers.Authorization = `Bearer ${generateToken({ userId, role, stayId: propertyId })}`;
     }
 
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/payments${path}`, {
@@ -58,18 +59,46 @@ test("billing administration requires an admin role", async t => {
 
   for (const { method, path, modelMethod, success, body } of adminOperations) {
     await t.test(`${method} /api/payments${path} checks the role before accessing data`, async () => {
-      assert.equal((await request(method, path, undefined, body)).status, 401);
-      assert.equal((await request(method, path, "tenant", body)).status, 403);
+      assert.equal((await request(method, path, { body })).status, 401);
+      assert.equal((await request(method, path, { role: "tenant", body })).status, 403);
       assert.equal(modelMethod.mock.callCount(), 0);
 
-      assert.equal((await request(method, path, "admin", body)).status, success);
+      assert.equal((await request(method, path, { role: "admin", body })).status, success);
       assert.equal(modelMethod.mock.callCount(), 1);
       assert.equal(modelMethod.mock.calls[0].arguments[0].stayId, stayId);
     });
   }
 
   await t.test("residents can still list their own bills", async () => {
-    assert.deepEqual(await request("GET", "/me", "tenant"), { status: 200, body: [] });
+    assert.deepEqual(await request("GET", "/me", { role: "tenant" }), { status: 200, body: [] });
     assert.deepEqual(find.mock.calls.at(-1).arguments[0], { stayId, tenantId });
+  });
+
+  await t.test("only the resident who owns a pending bill can start checkout", async checkout => {
+    const bill = { _id: paymentId, stayId, tenantId, status: "pending", amount: 100, save: async () => {} };
+    findOne.mock.mockImplementation(async filter =>
+      Object.entries(filter).every(([key, value]) => bill[key] === value) ? bill : null
+    );
+
+    const razorpay = require("../src/config/razorpay");
+    const createOrder = checkout.mock.method(razorpay.orders, "create", async ({ amount, currency }) => ({
+      id: "order_test", amount, currency,
+    }));
+    const path = `/${paymentId}/razorpay/order`;
+    const otherResidentId = "507f1f77bcf86cd799439016";
+    const otherPropertyId = "507f1f77bcf86cd799439017";
+
+    assert.equal((await request("POST", path, { role: "tenant", propertyId: otherPropertyId })).status, 404);
+    assert.equal((await request("POST", path, { role: "tenant", userId: otherResidentId })).status, 404);
+    assert.equal(createOrder.mock.callCount(), 0);
+
+    const result = await request("POST", path, { role: "tenant" });
+    assert.equal(result.status, 200);
+    assert.equal(result.body.orderId, "order_test");
+    assert.equal(createOrder.mock.callCount(), 1);
+
+    bill.status = "paid";
+    assert.equal((await request("POST", path, { role: "tenant" })).status, 404);
+    assert.equal(createOrder.mock.callCount(), 1);
   });
 });
