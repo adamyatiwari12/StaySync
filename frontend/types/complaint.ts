@@ -10,16 +10,20 @@ export interface Complaint {
 
   tenantId: {
     _id: string;
-    name: string;
+    username: string;
     email: string;
-  };
+  } | null;
 
   roomId: {
     _id: string;
     roomNumber: string;
-    floor: number;
-  };
+    floor?: number;
+  } | null;
 }
+
+export type ResidentComplaint = Omit<Complaint, "tenantId"> & { tenantId: string };
+
+export type ComplaintStatusUpdate = Pick<Complaint, "status" | "resolvedAt"> & { message: string };
 
 export interface CreateComplaintData {
   category: string;

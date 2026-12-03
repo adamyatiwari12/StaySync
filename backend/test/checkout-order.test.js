@@ -10,9 +10,9 @@ const User = require("../src/models/User");
 const { CheckoutService } = require("../src/services/checkout.service");
 const generateToken = require("../src/utils/generateToken");
 
-const uri = process.env.PAYMENT_TEST_MONGO_URI;
+const uri = process.env.TEST_MONGO_URI || process.env.PAYMENT_TEST_MONGO_URI;
 
-test("billing and checkout workflows", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout: 15000 }, async t => {
+test("billing and checkout workflows", { skip: !uri && "Set TEST_MONGO_URI", timeout: 15000 }, async t => {
   await mongoose.connect(uri, {
     dbName: `staysync_checkout_test_${randomUUID()}`,
     serverSelectionTimeoutMS: 5000,

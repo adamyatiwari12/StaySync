@@ -9,9 +9,9 @@ const User = require("../src/models/User");
 const roomRoutes = require("../src/routes/room.routes");
 const generateToken = require("../src/utils/generateToken");
 
-const uri = process.env.ROOM_TEST_MONGO_URI;
+const uri = process.env.TEST_MONGO_URI || process.env.ROOM_TEST_MONGO_URI;
 
-test("room assignment invariants", { skip: !uri && "Set ROOM_TEST_MONGO_URI", timeout: 20000 }, async t => {
+test("room assignment invariants", { skip: !uri && "Set TEST_MONGO_URI", timeout: 20000 }, async t => {
   process.env.JWT_SECRET = randomUUID();
   await mongoose.connect(uri, { dbName: `staysync_room_test_${randomUUID()}`, serverSelectionTimeoutMS: 5000 });
   t.after(async () => {

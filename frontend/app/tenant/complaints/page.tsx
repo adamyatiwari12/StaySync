@@ -7,7 +7,7 @@ import {
   getMyComplaints,
   createComplaint,
 } from "@/services/complaint.services";
-import { Complaint } from "@/types/complaint";
+import { ResidentComplaint } from "@/types/complaint";
 import {
   AlertCircle,
   CheckCircle,
@@ -54,7 +54,7 @@ const CATEGORIES: Record<
 };
 
 export default function MyComplaintsPage() {
-  const [complaints, setComplaints] = useState<Complaint[]>([]);
+  const [complaints, setComplaints] = useState<ResidentComplaint[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -205,7 +205,7 @@ export default function MyComplaintsPage() {
                           {c.category}
                         </p>
                         <p className="font-semibold text-text-primary">
-                          Room {c.roomId.roomNumber}
+                          {c.roomId ? `Room ${c.roomId.roomNumber}` : "Room unavailable"}
                         </p>
                       </div>
                     </div>

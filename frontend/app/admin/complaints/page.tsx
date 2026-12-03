@@ -49,18 +49,11 @@ export default function AdminComplaintsPage() {
   ) => {
     setUpdatingId(complaintId);
     try {
-      await updateComplaintStatus(complaintId, newStatus);
+      const { data } = await updateComplaintStatus(complaintId, newStatus);
       setComplaints((prev) =>
         prev.map((c) =>
           c._id === complaintId
-            ? {
-              ...c,
-              status: newStatus,
-              resolvedAt:
-                newStatus === "resolved"
-                  ? new Date().toISOString()
-                  : null,
-            }
+            ? { ...c, status: data.status, resolvedAt: data.resolvedAt }
             : c
         )
       );
@@ -104,7 +97,7 @@ export default function AdminComplaintsPage() {
   const filteredComplaints = complaints.filter((complaint) => {
     const search = searchTerm.toLowerCase();
     return (
-      (complaint.tenantId?.name?.toLowerCase() || "").includes(search) ||
+      (complaint.tenantId?.username?.toLowerCase() || "").includes(search) ||
       (complaint.description?.toLowerCase() || "").includes(search) ||
       (complaint.category?.toLowerCase() || "").includes(search)
     ) &&
@@ -209,10 +202,10 @@ export default function AdminComplaintsPage() {
                       >
                         <td className="px-6 py-4">
                           <div className="font-medium">
-                            {c.tenantId.name}
+                            {c.tenantId?.username ?? "Resident unavailable"}
                           </div>
                           <div className="text-xs text-text-muted mt-0.5">
-                            Room {c.roomId.roomNumber}
+                            {c.roomId ? `Room ${c.roomId.roomNumber}` : "Room unavailable"}
                           </div>
                         </td>
 

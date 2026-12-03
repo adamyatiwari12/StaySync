@@ -41,4 +41,7 @@ const complaintSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+complaintSchema.index({ stayId: 1, createdAt: -1 });
+complaintSchema.index({ stayId: 1, tenantId: 1, createdAt: -1 });
+
 module.exports = mongoose.model("Complaint", complaintSchema);

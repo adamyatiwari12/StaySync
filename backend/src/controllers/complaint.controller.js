@@ -1,106 +1,60 @@
+const { isObjectIdOrHexString } = require("mongoose");
 const Complaint = require("../models/Complaint");
+const Room = require("../models/Room");
 const User = require("../models/User");
+const { ComplaintService, ComplaintError } = require("../services/complaint.service");
+
+const complaintService = new ComplaintService({ complaintModel: Complaint, userModel: User, roomModel: Room });
+const complaintErrorStatus = { access_denied: 403, invalid_status: 400, missing_room: 400, not_found: 404 };
+
+function sendComplaintError(res, error) {
+  if (error instanceof ComplaintError) {
+    return res.status(complaintErrorStatus[error.code]).json({ message: error.message });
+  }
+  return res.status(500).json({ message: "Server error" });
+}
 
 const getAllComplaints = async (req, res) => {
   try {
-    const complaints = await Complaint.find({
-      stayId: req.user.stayId
-    })
-      .populate("tenantId", "username email")
-      .populate("roomId", "roomNumber floor")
-      .sort({ createdAt: -1 });
-
-    res.json(complaints);
+    res.json(await complaintService.listPropertyComplaints(req.user.stayId));
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendComplaintError(res, error);
   }
 };
 
 const updateComplaintStatus = async (req, res) => {
   try {
-    const { status } = req.body;
     const { id } = req.params;
+    const { status } = req.body || {};
+    if (!isObjectIdOrHexString(id)) return res.status(400).json({ message: "Invalid complaint ID" });
 
-    if (!["open", "in_progress", "resolved"].includes(status)) {
-      return res.status(400).json({ message: "Invalid status" });
-    }
-
-    const complaint = await Complaint.findOne({
-      _id: id,
-      stayId: req.user.stayId
-    });
-
-    if (!complaint) {
-      return res.status(404).json({ message: "Complaint not found" });
-    }
-
-    complaint.status = status;
-    complaint.resolvedAt = status === "resolved" ? new Date() : null;
-
-    await complaint.save();
-
-    res.json({ message: "Complaint updated successfully" });
+    const complaint = await complaintService.updateStatus(req.user.stayId, id, status);
+    res.json({ message: "Complaint updated successfully", status: complaint.status, resolvedAt: complaint.resolvedAt });
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendComplaintError(res, error);
   }
 };
 
-
 const createComplaint = async (req, res) => {
   try {
-    const { category, description } = req.body;
-
-    if (!category || !description) {
-      return res.status(400).json({ message: "All fields are required" });
+    const { category, description } = req.body || {};
+    if (typeof category !== "string" || !category.trim() || typeof description !== "string" || !description.trim()) {
+      return res.status(400).json({ message: "Category and description are required" });
     }
 
-    const tenant = await User.findOne({
-      _id: req.user.userId,
-      stayId: req.user.stayId
-    });
-
-    if (!tenant || tenant.role !== "tenant") {
-      return res.status(403).json({ message: "Access denied" });
-    }
-
-    if (!tenant.roomId) {
-      return res.status(400).json({
-        message: "You are not assigned to any room"
-      });
-    }
-
-    const complaint = await Complaint.create({
-      stayId: req.user.stayId,
-      tenantId: tenant._id,
-      roomId: tenant.roomId,
-      category,
-      description
-    });
-
+    const complaint = await complaintService.submitComplaint(req.user.stayId, req.user.userId, { category, description });
     res.status(201).json(complaint);
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendComplaintError(res, error);
   }
 };
 
 const getMyComplaints = async (req, res) => {
   try {
-    const complaints = await Complaint.find({
-      tenantId: req.user.userId,
-      stayId: req.user.stayId
-    })
-      .populate("roomId", "roomNumber floor")
-      .sort({ createdAt: -1 });
-
-    res.json(complaints);
+    res.json(await complaintService.listResidentComplaints(req.user.stayId, req.user.userId));
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendComplaintError(res, error);
   }
 };
 
-module.exports = {
-  getAllComplaints,
-  updateComplaintStatus,
-  createComplaint,
-  getMyComplaints
-};
+module.exports = { getAllComplaints, updateComplaintStatus, createComplaint, getMyComplaints };
