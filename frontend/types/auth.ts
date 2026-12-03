@@ -11,13 +11,11 @@ export interface LoginData {
   code: string;  
 }
 
-export interface AuthUser {
+export type AuthUser = {
   id: string;
   username: string;
   email: string;
-  role: "admin" | "tenant";
-  stayId: string;  
-}
+} & ({ role: "admin" | "tenant"; stayId: string } | { role: "super_admin"; stayId: null });
 
 export interface AuthResponse {
   token: string;

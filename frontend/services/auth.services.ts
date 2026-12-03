@@ -10,6 +10,10 @@ export const signin = (data: LoginData): Promise<AxiosResponse<AuthResponse>> =>
   return API.post("/auth/signin", data);
 };
 
+export const signinAsSuperadmin = (data: Pick<LoginData, "email" | "password">) => {
+  return API.post<AuthResponse>("/auth/superadmin/signin", data);
+};
+
 export const signinWithGoogle = (data: { code: string; credential: string }): Promise<AxiosResponse<AuthResponse>> => {
   return API.post("/auth/google", data);
 };

@@ -235,6 +235,9 @@ const SigninPage: FC = () => {
                 Sign Up
               </Link>
             </p>
+            <Link href="/superadmin/signin" className="mt-3 inline-block text-sm font-medium text-primary hover:underline">
+              Superadmin sign-in
+            </Link>
           </div>
 
           <div className="mt-8 pt-6 border-t border-border text-center">

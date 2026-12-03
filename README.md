@@ -55,6 +55,8 @@ unset staysync_admin_password
 
 When running the backend directly, pipe the password into `node src/scripts/create-superadmin.js <email>` from `backend`. The script uses the configured `Mongo_URI`. Sign in through `POST /api/auth/superadmin/signin` with a JSON body containing `email` and `password`.
 
+In the app, use **Superadmin sign-in** on the sign-in page. The dashboard lets you create and revoke invitations, check their status, and copy the token when it is issued.
+
 Use the superadmin bearer token to manage PG onboarding invitations.
 
 | Method | Endpoint | What it does |
