@@ -45,12 +45,12 @@ export default function AdminPaymentsPage() {
   const handleMarkPaid = async (id: string) => {
     setUpdatingId(id);
     try {
-      await markPaymentAsPaid(id);
+      const { data } = await markPaymentAsPaid(id);
 
       setPayments((prev) =>
         prev.map((p) =>
           p._id === id
-            ? { ...p, status: "paid", paidAt: new Date().toISOString() }
+            ? { ...p, status: data.status, paidAt: data.paidAt }
             : p
         )
       );
@@ -204,15 +204,15 @@ export default function AdminPaymentsPage() {
                       >
                         <td className="px-6 py-4">
                           <div className="font-medium text-text-primary">
-                            {p.tenantId.username}
+                            {p.tenantId?.username ?? "Resident unavailable"}
                           </div>
                           <div className="text-xs text-text-secondary">
-                            {p.tenantId.email}
+                            {p.tenantId?.email}
                           </div>
                         </td>
 
                         <td className="px-6 py-4 text-text-primary">
-                          Room {p.roomId.roomNumber}
+                          {p.roomId ? `Room ${p.roomId.roomNumber}` : "Room unavailable"}
                         </td>
 
                         <td className="px-6 py-4 text-text-secondary">

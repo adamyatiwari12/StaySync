@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Script from "next/script";
 import API from "@/lib/axios";
 import { getMyPayments } from "@/services/payment.services";
-import { Payment } from "@/types/payment";
+import { ResidentPayment } from "@/types/payment";
 import ProtectedRoute from "@/components/home/ProtectedRoute";
 import Navbar from "@/components/layout/Navbar";
 import {
@@ -17,15 +17,15 @@ import {
 import { useRouter } from "next/navigation";
 
 export default function TenantPaymentsPage() {
-  const [payments, setPayments] = useState<Payment[]>([]);
+  const [payments, setPayments] = useState<ResidentPayment[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedPayment, setSelectedPayment] = useState<Payment | null>(null);
+  const [selectedPayment, setSelectedPayment] = useState<ResidentPayment | null>(null);
   const router = useRouter();
 
   const fetchPayments = async () => {
     try {
       const { data } = await getMyPayments();
-      const sorted = data.sort((a: Payment, b: Payment) => {
+      const sorted = data.sort((a, b) => {
         if (a.year !== b.year) return b.year - a.year;
         return b.month - a.month;
       });
@@ -152,7 +152,7 @@ export default function TenantPaymentsPage() {
 
                         <td className="px-6 py-4 flex items-center gap-2">
                           <Home className="w-4 h-4 text-text-muted" />
-                          Room {p.roomId?.roomNumber}
+                          {p.roomId ? `Room ${p.roomId.roomNumber}` : "Room unavailable"}
                         </td>
 
                         <td className="px-6 py-4 font-semibold">
@@ -219,7 +219,7 @@ export default function TenantPaymentsPage() {
                 <div className="flex justify-between">
                   <span>Room</span>
                   <span className="font-medium">
-                    {selectedPayment.roomId?.roomNumber}
+                    {selectedPayment.roomId?.roomNumber ?? "Unavailable"}
                   </span>
                 </div>
                 <div className="flex justify-between text-base font-bold">

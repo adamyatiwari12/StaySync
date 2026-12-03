@@ -1,8 +1,12 @@
 const Payment = require("../models/Payment");
+const Room = require("../models/Room");
+const User = require("../models/User");
 const razorpay = require("../config/razorpay");
 const { isObjectIdOrHexString } = require("mongoose");
+const BillingService = require("../services/billing.service");
 const { CheckoutService, CheckoutError } = require("../services/checkout.service");
 
+const billingService = new BillingService({ paymentModel: Payment, roomModel: Room, userModel: User });
 const checkoutService = new CheckoutService(Payment, razorpay, process.env.RAZORPAY_KEY_SECRET);
 const checkoutErrorStatus = { not_found: 404, invalid_amount: 400, invalid_payment: 400, bill_changed: 409 };
 
@@ -16,16 +20,15 @@ function sendCheckoutError(res, error, message) {
 
 const createPayment = async (req, res) => {
   try {
-    const { tenantId, roomId, amount, month, year } = req.body;
+    const { tenantId, roomId, amount, month, year } = req.body || {};
+    if (!isObjectIdOrHexString(tenantId) || !isObjectIdOrHexString(roomId)) {
+      return res.status(400).json({ message: "Valid resident and room IDs are required" });
+    }
 
-    const payment = await Payment.create({
-      stayId: req.user.stayId,
-      tenantId,
-      roomId,
-      amount,
-      month,
-      year,
-    });
+    const payment = await billingService.createBill(req.user.stayId, { tenantId, roomId, amount, month, year });
+    if (!payment) {
+      return res.status(400).json({ message: "The resident must be assigned to this room in your property" });
+    }
 
     res.status(201).json(payment);
   } catch (error) {
@@ -39,34 +42,17 @@ const createPayment = async (req, res) => {
 };
 
 const getMyPayments = async (req, res) => {
-  const payments = await Payment.find({
-    stayId: req.user.stayId,
-    tenantId: req.user.userId,
-  })
-    .populate("roomId", "roomNumber")
-    .sort({ year: -1, month: -1 });
-
+  const payments = await billingService.listResidentBills(req.user.stayId, req.user.userId);
   res.json(payments);
 };
 
 const getAllPayments = async (req, res) => {
-  const payments = await Payment.find({
-    stayId: req.user.stayId,
-  })
-    .populate("tenantId", "username email")
-    .populate("roomId", "roomNumber")
-    .sort({ year: -1, month: -1 });
-
+  const payments = await billingService.listPropertyBills(req.user.stayId);
   res.json(payments);
 };
 
 const markPaymentAsPaid = async (req, res) => {
-  const filter = { _id: req.params.id, stayId: req.user.stayId };
-  const payment = await Payment.findOneAndUpdate(
-    { ...filter, status: "pending" },
-    { $set: { status: "paid", paidAt: new Date(), paymentMethod: "manual" } },
-    { returnDocument: "after" }
-  ) || await Payment.findOne(filter);
+  const payment = await billingService.markAsPaid(req.user.stayId, req.params.id);
 
   if (!payment) {
     return res.status(404).json({ message: "Payment not found" });
@@ -76,10 +62,7 @@ const markPaymentAsPaid = async (req, res) => {
 };
 
 const deletePayment = async (req, res) => {
-  const payment = await Payment.findOneAndDelete({
-    _id: req.params.id,
-    stayId: req.user.stayId,
-  });
+  const payment = await billingService.deleteBill(req.user.stayId, req.params.id);
 
   if (!payment) {
     return res.status(404).json({ message: "Payment not found" });

@@ -4,6 +4,8 @@ const { once } = require("node:events");
 const { test } = require("node:test");
 const express = require("express");
 const Payment = require("../src/models/Payment");
+const Room = require("../src/models/Room");
+const User = require("../src/models/User");
 const generateToken = require("../src/utils/generateToken");
 
 test("billing authorization", async t => {
@@ -11,10 +13,13 @@ test("billing authorization", async t => {
   process.env.RAZORPAY_KEY_ID = "unused-test-key";
   process.env.RAZORPAY_KEY_SECRET = "unused-test-secret";
 
+  t.mock.method(User, "exists", async () => ({}));
+  t.mock.method(Room, "exists", async () => ({}));
   const create = t.mock.method(Payment, "create", async payment => payment);
   const find = t.mock.method(Payment, "find", () => ({
     populate() { return this; },
-    sort() { return []; },
+    sort() { return this; },
+    async exec() { return []; },
   }));
   const findOne = t.mock.method(Payment, "findOne", async () => null);
   const findOneAndUpdate = t.mock.method(Payment, "findOneAndUpdate", async () => ({ status: "paid" }));

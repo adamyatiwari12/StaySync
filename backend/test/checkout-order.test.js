@@ -5,12 +5,14 @@ const { test } = require("node:test");
 const express = require("express");
 const mongoose = require("mongoose");
 const Payment = require("../src/models/Payment");
+const Room = require("../src/models/Room");
+const User = require("../src/models/User");
 const { CheckoutService } = require("../src/services/checkout.service");
 const generateToken = require("../src/utils/generateToken");
 
 const uri = process.env.PAYMENT_TEST_MONGO_URI;
 
-test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout: 15000 }, async t => {
+test("billing and checkout workflows", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout: 15000 }, async t => {
   await mongoose.connect(uri, {
     dbName: `staysync_checkout_test_${randomUUID()}`,
     serverSelectionTimeoutMS: 5000,
@@ -22,7 +24,7 @@ test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout:
       await mongoose.disconnect();
     }
   });
-  await Payment.init();
+  await Promise.all([Payment.init(), Room.init(), User.init()]);
 
   const stayId = new mongoose.Types.ObjectId();
   const tenantId = new mongoose.Types.ObjectId();
@@ -80,7 +82,7 @@ test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout:
     assert.equal(current.razorpayOrderId, undefined);
   });
 
-  await t.test("payment confirmation through the API", async verification => {
+  await t.test("billing and checkout through the API", async api => {
     const keySecret = randomUUID();
     process.env.JWT_SECRET = randomUUID();
     process.env.RAZORPAY_KEY_ID = "unused-test-key";
@@ -90,7 +92,7 @@ test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout:
     app.use(express.json());
     app.use("/api/payments", require("../src/routes/payment.routes"));
     const server = app.listen(0, "127.0.0.1");
-    verification.after(() => new Promise(resolve => server.close(resolve)));
+    api.after(() => new Promise(resolve => server.close(resolve)));
     await once(server, "listening");
 
     const provider = require("../src/config/razorpay");
@@ -115,7 +117,7 @@ test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout:
       id: receiptId, order_id: orderId, amount: 29929, currency: "INR", status: "captured", amount_refunded: 0,
     });
 
-    await verification.test("a confirmation must match the saved order and have a valid signature", async check => {
+    await api.test("a confirmation must match the saved order and have a valid signature", async check => {
       const { paymentId } = await createBill(4, "order_saved");
       const fetchPayment = check.mock.method(provider.payments, "fetch", async () => captured("order_saved", "pay_wrong"));
 
@@ -126,7 +128,7 @@ test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout:
       assert.equal((await Payment.findById(paymentId)).status, "pending");
     });
 
-    await verification.test("the provider must confirm the order, amount, currency, and capture", async check => {
+    await api.test("the provider must confirm the order, amount, currency, and capture", async check => {
       const { paymentId } = await createBill(5, "order_expected");
       const body = confirmation(paymentId, "order_expected", "pay_expected");
       const expected = captured("order_expected", "pay_expected");
@@ -144,7 +146,7 @@ test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout:
       assert.equal((await Payment.findById(paymentId)).status, "pending");
     });
 
-    await verification.test("concurrent callbacks settle once and manual settlement preserves the receipt", async check => {
+    await api.test("concurrent callbacks settle once and manual settlement preserves the receipt", async check => {
       const { paymentId } = await createBill(6, "order_complete");
       const body = confirmation(paymentId, "order_complete", "pay_complete");
       let release;
@@ -173,6 +175,38 @@ test("Razorpay checkout", { skip: !uri && "Set PAYMENT_TEST_MONGO_URI", timeout:
       assert.equal(manual.body.paymentMethod, "razorpay");
       assert.equal(manual.body.paidAt, settled.paidAt.toISOString());
       assert.equal(manual.body.razorpayPaymentId, "pay_complete");
+    });
+
+    await api.test("creating and listing bills enforce property boundaries", async () => {
+      const anotherStayId = new mongoose.Types.ObjectId();
+      const [assignedRoom, otherLocalRoom, foreignRoom] = await Room.create([
+        { stayId, roomNumber: "101", capacity: 1, rentAmount: 100 },
+        { stayId, roomNumber: "102", capacity: 1, rentAmount: 100 },
+        { stayId: anotherStayId, roomNumber: "101", capacity: 1, rentAmount: 100 },
+      ]);
+      const [localTenant, foreignTenant] = await User.create([
+        { stayId, roomId: assignedRoom._id, username: "local", email: "local@example.test", password: "unused" },
+        { stayId: anotherStayId, roomId: foreignRoom._id, username: "foreign", email: "foreign@example.test", password: "unused" },
+      ]);
+      const details = { amount: 100, month: 1, year: 2026 };
+      const create = (person, room) => request("POST", "", admin, { ...details, tenantId: person.id, roomId: room.id });
+
+      assert.equal((await create(foreignTenant, foreignRoom)).status, 400);
+      assert.equal((await create(localTenant, otherLocalRoom)).status, 400);
+      assert.equal((await create(localTenant, foreignRoom)).status, 400);
+      const created = await create(localTenant, assignedRoom);
+      assert.equal(created.status, 201);
+      assert.equal(created.body.stayId, stayId.toString());
+
+      const legacyBill = await Payment.create({ ...details, stayId, tenantId: foreignTenant._id, roomId: foreignRoom._id });
+      const bills = await request("GET", "", admin);
+      assert.equal(bills.status, 200);
+      const valid = bills.body.find(bill => bill._id === created.body._id);
+      assert.equal(valid.tenantId.username, localTenant.username);
+      assert.equal(valid.roomId.roomNumber, assignedRoom.roomNumber);
+      const legacy = bills.body.find(bill => bill._id === legacyBill.id);
+      assert.equal(legacy.tenantId, null);
+      assert.equal(legacy.roomId, null);
     });
   });
 });
