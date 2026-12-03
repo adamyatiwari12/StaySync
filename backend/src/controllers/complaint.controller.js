@@ -5,6 +5,9 @@ const User = require("../models/User");
 const OpenAIResponsesClient = require("../integrations/openai-responses");
 const { ComplaintService, ComplaintError } = require("../services/complaint.service");
 const { ComplaintTriageService, TriageError } = require("../services/complaint-triage.service");
+const {
+  QueueError, hasValidRequestId, queueEnabled, enqueueTriage, getTriageJob, workerAuthorized, processTriage,
+} = require("../services/complaint-triage-queue");
 
 const complaintService = new ComplaintService({ complaintModel: Complaint, userModel: User, roomModel: Room });
 const triageService = new ComplaintTriageService({
@@ -74,8 +77,16 @@ const triageComplaint = async (req, res) => {
 
   res.set("Cache-Control", "no-store");
   try {
-    res.json(await triageService.review(req.user.stayId, id));
+    if (!queueEnabled()) return res.json(await triageService.review(req.user.stayId, id));
+
+    const requestId = req.body?.requestId;
+    if (!hasValidRequestId(requestId)) return res.status(400).json({ message: "A request ID is required" });
+    if (!(await complaintService.getForTriage(req.user.stayId, id))) {
+      return res.status(404).json({ message: "Complaint not found" });
+    }
+    res.status(202).json(await enqueueTriage(req.user.stayId, id, requestId));
   } catch (error) {
+    if (error instanceof QueueError) return res.status(error.status).json({ message: error.message });
     if (error instanceof TriageError) {
       return res.status(triageErrorStatus[error.code]).json({ message: error.message });
     }
@@ -83,4 +94,39 @@ const triageComplaint = async (req, res) => {
   }
 };
 
-module.exports = { getAllComplaints, updateComplaintStatus, createComplaint, getMyComplaints, triageComplaint };
+const getComplaintTriageJob = async (req, res) => {
+  const { id, jobId } = req.params;
+  if (!isObjectIdOrHexString(id) || !/^[1-9]\d{0,9}$/.test(jobId)) {
+    return res.status(400).json({ message: "Invalid complaint or job ID" });
+  }
+  res.set("Cache-Control", "no-store");
+  try {
+    res.json(await getTriageJob(req.user.stayId, id, jobId));
+  } catch (error) {
+    if (error instanceof QueueError) return res.status(error.status).json({ message: error.message });
+    sendComplaintError(res, error);
+  }
+};
+
+const runComplaintTriageJob = async (req, res) => {
+  if (!workerAuthorized(req.headers.authorization)) return res.sendStatus(401);
+  const { stay_id: stayId, complaint_id: complaintId, request_id: requestId } = req.body || {};
+  if (!isObjectIdOrHexString(stayId) || !isObjectIdOrHexString(complaintId) || !hasValidRequestId(requestId)) {
+    return res.sendStatus(400);
+  }
+  try {
+    await processTriage(stayId, complaintId, requestId, (pg, id) => triageService.review(pg, id));
+    res.sendStatus(204);
+  } catch (error) {
+    if (error instanceof TriageError) {
+      const status = { not_found: 404, provider_error: 503, unavailable: 422, invalid_response: 422 };
+      return res.sendStatus(status[error.code] ?? 500);
+    }
+    res.sendStatus(500);
+  }
+};
+
+module.exports = {
+  getAllComplaints, updateComplaintStatus, createComplaint, getMyComplaints, triageComplaint,
+  getComplaintTriageJob, runComplaintTriageJob,
+};

@@ -98,3 +98,9 @@ Set `OPENAI_API_KEY` in the backend environment to enable `POST /api/complaints/
 In the admin Issues page, choose **AI triage** on a complaint and select **Generate recommendation**.
 
 Triage sends limited complaint excerpts to the OpenAI API. The backend omits resident account details and redacts common email addresses and phone numbers from those excerpts. The tools can read related complaints and room history within the requesting admin's PG. The admin reviews the recommendation before taking action.
+
+### Background triage with Kronos
+
+Set `KRONOS_URL` to your private Kronos API origin, `KRONOS_SERVICE_TOKEN` to the token configured on that API, and `STAYSYNC_WORKER_TOKEN` to the callback token configured on the workers. The browser talks only to StaySync. Kronos queues a complaint reference and calls the existing property-scoped triage service over an authenticated server connection.
+
+Run `bash scripts/with-local-postgres.sh python benchmark/staysync_burst.py --staysync ../StaySync` from the Kronos repository for the reproducible 10-admin scenario. The helper uses disposable databases and a local stand-in for the AI provider.
