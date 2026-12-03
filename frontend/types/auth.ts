@@ -21,3 +21,23 @@ export interface AuthResponse {
   token: string;
   user: AuthUser;
 }
+
+export interface CoAdminRedemptionData {
+  token: string;
+  username: string;
+  password: string;
+}
+
+export interface PgRedemptionData extends CoAdminRedemptionData {
+  stayName: string;
+  stayCode: string;
+  address?: string;
+}
+
+export interface PgRedemptionResponse extends AuthResponse {
+  stay: {
+    id: string;
+    name: string;
+    code: string;
+  };
+}

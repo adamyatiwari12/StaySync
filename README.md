@@ -55,7 +55,7 @@ unset staysync_admin_password
 
 When running the backend directly, pipe the password into `node src/scripts/create-superadmin.js <email>` from `backend`. The script uses the configured `Mongo_URI`. Sign in through `POST /api/auth/superadmin/signin` with a JSON body containing `email` and `password`.
 
-In the app, use **Superadmin sign-in** on the sign-in page. The dashboard lets you create and revoke invitations, check their status, and copy the token when it is issued.
+In the app, use **Superadmin sign-in** on the sign-in page. The dashboard lets you create and revoke invitations, check their status, and copy an invitation link when it is issued.
 
 Use the superadmin bearer token to manage PG onboarding invitations.
 
@@ -69,6 +69,8 @@ The server stores a hash of the invitation token. A revoked or expired invitatio
 
 ### Redeem a PG invitation
 
+Open the invitation link or choose **Create a PG by invitation** from the sign-in page and paste the token. The form signs you in and shows the PG code after setup.
+
 Send a JSON body with `token`, `username`, `password`, `stayName`, and `stayCode` to `POST /api/auth/pg-onboarding`. You can include an `address`. The code is case-sensitive and may use letters, numbers, hyphens, and underscores.
 
 The invitee's account uses the email on the invitation. StaySync creates the PG, creates its first admin, and marks the invitation accepted in one transaction. The response includes the new PG and a normal admin session. If the PG code is taken, choose another and submit the same invitation again. After a successful redemption, the admin can also sign in with their email, password, and PG code.
@@ -76,6 +78,8 @@ The invitee's account uses the email on the invitation. StaySync creates the PG,
 ### Manage co-admins for an existing PG
 
 The first PG admin can manage co-admins. In older PGs with no creator recorded, the earliest active admin has that responsibility. The authenticated session determines the PG for each management request.
+
+Open **Team** from the PG admin navigation to view co-admins, send out invitation links, or remove access. Invitees can also choose **Join as a co-admin** from the sign-in page and paste the token.
 
 | Method | Endpoint | What it does |
 | --- | --- | --- |

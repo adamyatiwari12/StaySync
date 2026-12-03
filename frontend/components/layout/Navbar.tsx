@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import Logo from "@/assets/Logo.png";
 import { navLinks } from "@/components/data/navLinks";
 import Image from "next/image";
@@ -16,12 +16,8 @@ interface NavbarProps {
 const Navbar = ({ role }: NavbarProps) => {
   const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
-  const [isLoggedIn, setIsLoggedIn] = useState(false);
-
-  useEffect(() => {
-    const token = localStorage.getItem("token");
-    setIsLoggedIn(!!token);
-  }, []);
+  const desktopMenu = role === "admin" ? "lg:flex" : "md:flex";
+  const mobileMenu = role === "admin" ? "lg:hidden" : "md:hidden";
 
   const handleNavigation = (href: string) => {
     router.push(href);
@@ -44,7 +40,7 @@ const Navbar = ({ role }: NavbarProps) => {
             </span>
           </div>
 
-          <div className="hidden md:flex items-center gap-2">
+          <div className={`hidden ${desktopMenu} items-center gap-2`}>
             {links.map((link) => {
               const Icon = link.icon;
               return (
@@ -62,11 +58,12 @@ const Navbar = ({ role }: NavbarProps) => {
             })}
           </div>
 
-          <div className="md:hidden">
+          <div className={mobileMenu}>
             <button
               onClick={() => setIsOpen(!isOpen)}
               className="text-text-secondary hover:text-text-primary"
               aria-label="Toggle menu"
+              aria-expanded={isOpen}
             >
               {isOpen ? <X size={26} /> : <Menu size={26} />}
             </button>
@@ -74,7 +71,7 @@ const Navbar = ({ role }: NavbarProps) => {
         </div>
 
         {isOpen && (
-          <div className="md:hidden border-t border-border">
+          <div className={`${mobileMenu} border-t border-border`}>
             <div className="py-4 space-y-2">
               {links.map((link) => {
                 const Icon = link.icon;

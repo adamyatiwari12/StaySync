@@ -1,4 +1,4 @@
-import {LayoutDashboard,AlertCircle,CreditCard,DoorOpen,Users,} from "lucide-react";
+import {LayoutDashboard,AlertCircle,CreditCard,DoorOpen,Users,UsersRound} from "lucide-react";
 import { LucideIcon } from "lucide-react";
 
 export type NavLink = {
@@ -28,6 +28,7 @@ export const navLinks = {
     { label: "Rooms", href: "/admin/rooms", icon: DoorOpen },
     { label: "Issues", href: "/admin/complaints", icon: AlertCircle },
     { label: "Payments", href: "/admin/payments", icon: CreditCard },
+    { label: "Team", href: "/admin/team", icon: UsersRound },
     { label: "Profile", href: "/admin/profile", icon: Users },
   ],
 };

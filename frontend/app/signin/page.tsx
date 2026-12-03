@@ -235,6 +235,10 @@ const SigninPage: FC = () => {
                 Sign Up
               </Link>
             </p>
+            <div className="mt-3 flex flex-wrap justify-center gap-x-3 gap-y-1 text-sm font-medium">
+              <Link href="/join/pg" className="text-primary hover:underline">Create a PG by invitation</Link>
+              <Link href="/join/co-admin" className="text-primary hover:underline">Join as a co-admin</Link>
+            </div>
             <Link href="/superadmin/signin" className="mt-3 inline-block text-sm font-medium text-primary hover:underline">
               Superadmin sign-in
             </Link>
