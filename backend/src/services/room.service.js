@@ -1,6 +1,14 @@
+class RoomOperationError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
 class RoomService {
-  constructor(roomModel) {
+  constructor(roomModel, userModel) {
     this.roomModel = roomModel;
+    this.userModel = userModel;
   }
 
   async createRoom(stayId, { roomNumber, floor, capacity, rentAmount }) {
@@ -26,6 +34,70 @@ class RoomService {
       throw error;
     }
   }
+
+  async assignTenant(stayId, { roomId, tenantId }) {
+    await this.roomModel.db.transaction(async (session) => {
+      const room = await this.roomModel.findOne({ _id: roomId, stayId }).session(session);
+      const tenant = await this.userModel.findOne({ _id: tenantId, stayId, role: "tenant" }).session(session);
+
+      if (!room || !tenant) {
+        throw new RoomOperationError("not_found", "Room or tenant not found");
+      }
+      if (Math.max(room.occupiedCount, room.tenants.length) >= room.capacity) {
+        throw new RoomOperationError("room_full", "Room is already full");
+      }
+      if (tenant.roomId || room.tenants.some(id => id?.equals(tenant._id))) {
+        throw new RoomOperationError("already_assigned", "Tenant already has a room");
+      }
+
+      room.tenants.push(tenant._id);
+      tenant.roomId = room._id;
+      await this.#saveAssignment(room, tenant, session);
+    });
+  }
+
+  async removeTenant(stayId, tenantId) {
+    await this.roomModel.db.transaction(async (session) => {
+      const tenant = await this.userModel.findOne({ _id: tenantId, stayId, role: "tenant" }).session(session);
+      if (!tenant?.roomId) {
+        throw new RoomOperationError("not_found", "Tenant or assigned room not found");
+      }
+
+      const room = await this.roomModel.findOne({ _id: tenant.roomId, stayId }).session(session);
+      if (!room) {
+        throw new RoomOperationError("not_found", "Tenant or assigned room not found");
+      }
+
+      room.tenants = room.tenants.filter(id => !id?.equals(tenant._id));
+      tenant.roomId = null;
+      await this.#saveAssignment(room, tenant, session);
+    });
+  }
+
+  async #saveAssignment(room, tenant, session) {
+    room.occupiedCount = room.tenants.length;
+    room.isAvailable = room.occupiedCount < room.capacity;
+    await room.save({ session });
+    await tenant.save({ session });
+  }
+
+  async deleteRoom(stayId, roomId) {
+    const filter = { _id: roomId, stayId };
+    const deleted = await this.roomModel.findOneAndDelete({
+      ...filter,
+      occupiedCount: { $not: { $gt: 0 } },
+      "tenants.0": { $exists: false },
+    });
+    if (deleted) return;
+
+    if (!(await this.roomModel.exists(filter))) {
+      throw new RoomOperationError("not_found", "Room not found");
+    }
+    throw new RoomOperationError(
+      "room_occupied",
+      "Cannot delete room with assigned tenants. Please remove tenants first."
+    );
+  }
 }
 
-module.exports = RoomService;
+module.exports = { RoomService, RoomOperationError };

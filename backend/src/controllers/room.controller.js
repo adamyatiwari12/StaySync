@@ -1,8 +1,22 @@
 const User = require("../models/User");
 const Room = require("../models/Room");
-const RoomService = require("../services/room.service");
+const { RoomService, RoomOperationError } = require("../services/room.service");
 
-const roomService = new RoomService(Room);
+const roomService = new RoomService(Room, User);
+
+const roomOperationStatus = {
+  not_found: 404,
+  room_full: 400,
+  already_assigned: 400,
+  room_occupied: 400,
+};
+
+function sendRoomOperationError(res, error) {
+  if (error instanceof RoomOperationError) {
+    return res.status(roomOperationStatus[error.code]).json({ message: error.message });
+  }
+  return res.status(500).json({ message: "Server error" });
+}
 
 const createRoom = async (req, res) => {
   try {
@@ -59,106 +73,29 @@ const getAvailableRooms = async (req, res) => {
 const assignTenant = async (req, res) => {
   try {
     const { roomId, tenantId } = req.body;
-
-    const room = await Room.findOne({
-      _id: roomId,
-      stayId: req.user.stayId
-    });
-
-    const tenant = await User.findOne({
-      _id: tenantId,
-      stayId: req.user.stayId
-    });
-
-    if (!room || !tenant) {
-      return res.status(404).json({ message: "Room or tenant not found" });
-    }
-
-    if (room.occupiedCount >= room.capacity) {
-      return res.status(400).json({ message: "Room is already full" });
-    }
-
-    if (tenant.roomId) {
-      return res.status(400).json({ message: "Tenant already has a room" });
-    }
-
-    room.tenants.push(tenant._id);
-    room.occupiedCount += 1;
-    room.isAvailable = room.occupiedCount < room.capacity;
-
-    tenant.roomId = room._id;
-
-    await room.save();
-    await tenant.save();
-
+    await roomService.assignTenant(req.user.stayId, { roomId, tenantId });
     res.json({ message: "Tenant assigned successfully" });
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendRoomOperationError(res, error);
   }
 };
 
 const removeTenant = async (req, res) => {
   try {
     const { tenantId } = req.body;
-
-    const tenant = await User.findOne({
-      _id: tenantId,
-      stayId: req.user.stayId
-    });
-
-    if (!tenant || !tenant.roomId) {
-      return res.status(404).json({
-        message: "Tenant or assigned room not found"
-      });
-    }
-
-    const room = await Room.findOne({
-      _id: tenant.roomId,
-      stayId: req.user.stayId
-    });
-
-    room.tenants = room.tenants.filter(
-      tid => tid.toString() !== tenantId
-    );
-
-    room.occupiedCount -= 1;
-    room.isAvailable = true;
-
-    tenant.roomId = null;
-
-    await room.save();
-    await tenant.save();
-
+    await roomService.removeTenant(req.user.stayId, tenantId);
     res.json({ message: "Tenant removed successfully" });
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendRoomOperationError(res, error);
   }
 };
 
 const deleteRoom = async (req, res) => {
   try {
-    const { id } = req.params;
-
-    const room = await Room.findOne({
-      _id: id,
-      stayId: req.user.stayId
-    });
-
-    if (!room) {
-      return res.status(404).json({ message: "Room not found" });
-    }
-
-    if (room.occupiedCount > 0) {
-      return res.status(400).json({ 
-        message: "Cannot delete room with assigned tenants. Please remove tenants first." 
-      });
-    }
-
-    await Room.findByIdAndDelete(id);
-
+    await roomService.deleteRoom(req.user.stayId, req.params.id);
     res.json({ message: "Room deleted successfully" });
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendRoomOperationError(res, error);
   }
 };
 
