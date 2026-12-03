@@ -33,6 +33,7 @@ const userSchema = new mongoose.Schema(
     },
 
     sessionVersion: { type: Number, default: 0, select: false },
+    googleSubject: { type: String, select: false },
 
     phone: String,
 
@@ -46,5 +47,9 @@ const userSchema = new mongoose.Schema(
 );
 
 userSchema.index({ email: 1, stayId: 1 }, { unique: true });
+userSchema.index(
+  { stayId: 1, googleSubject: 1 },
+  { unique: true, partialFilterExpression: { googleSubject: { $type: "string" } } }
+);
 
 module.exports = mongoose.model("User", userSchema);
