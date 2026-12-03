@@ -1,4 +1,5 @@
 const bcrypt = require("bcrypt");
+const { roles } = require("../auth/roles");
 const Stay = require("../models/Stay");
 const User = require("../models/User");
 const { validatePasswordStrength } = require("../utils/passwordValidator");
@@ -9,7 +10,7 @@ const bootstrap = async (req, res) => {
   }
 
   try {
-    const adminExists = await User.findOne({ role: "admin" });
+    const adminExists = await User.exists({ role: { $in: [roles.PG_ADMIN, roles.SUPER_ADMIN] } });
     if (adminExists) {
       return res.status(403).json({ message: "System already bootstrapped" });
     }
@@ -36,7 +37,7 @@ const bootstrap = async (req, res) => {
       username: "admin",
       email,
       password: hashedPassword,
-      role: "admin",
+      role: roles.PG_ADMIN,
       stayId: stay._id
     });
 

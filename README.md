@@ -10,7 +10,7 @@ docker compose up --build --wait
 
 The frontend and API use localhost ports 3000 and 5001. MongoDB runs inside the Compose network. The initializer configures a single-node replica set and waits for a writable primary so room assignments can use transactions. The named volume retains data across `docker compose down` and subsequent starts.
 
-On a fresh database, temporarily enable bootstrap to create the first PG and admin. Replace the example email and password with your local admin credentials.
+For a local demo, bootstrap can create the first PG and admin on a database with no PG or platform admins. Replace the example email and password with your local admin credentials.
 
 ```sh
 ENABLE_BOOTSTRAP=true docker compose up -d --wait backend
@@ -63,7 +63,13 @@ Use the superadmin bearer token to manage PG onboarding invitations.
 | GET | `/api/superadmin/invitations` | Lists invitation status and expiry. Pass `nextCursor` back as the `before` query parameter to get the next page. |
 | POST | `/api/superadmin/invitations/:id/revoke` | Revokes a pending invitation and records who revoked it. |
 
-The server stores a hash of the invitation token. A revoked or expired invitation can be replaced with a new one. Completing PG onboarding from an invitation is a separate step.
+The server stores a hash of the invitation token. A revoked or expired invitation can be replaced with a new one.
+
+### Redeem a PG invitation
+
+Send a JSON body with `token`, `username`, `password`, `stayName`, and `stayCode` to `POST /api/auth/pg-onboarding`. You can include an `address`. The code is case-sensitive and may use letters, numbers, hyphens, and underscores.
+
+The invitee's account uses the email on the invitation. StaySync creates the PG, creates its first admin, and marks the invitation accepted in one transaction. The response includes the new PG and a normal admin session. If the PG code is taken, choose another and submit the same invitation again. After a successful redemption, the admin can also sign in with their email, password, and PG code.
 
 ## Complaint triage
 

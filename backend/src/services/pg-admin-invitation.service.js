@@ -1,4 +1,5 @@
-const { createHash, randomBytes } = require("node:crypto");
+const { randomBytes } = require("node:crypto");
+const hashInvitationToken = require("../auth/invitation-token");
 
 const lifetimeMs = 72 * 60 * 60 * 1000;
 const pageSize = 25;
@@ -11,7 +12,7 @@ class InvitationError extends Error {
 }
 
 function summarize(invitation, now) {
-  const { _id, email, status, expiresAt, issuedBy, createdAt, revokedBy, revokedAt } = invitation;
+  const { _id, email, status, expiresAt, issuedBy, createdAt, revokedBy, revokedAt, acceptedBy, acceptedAt, stayId } = invitation;
   return {
     id: String(_id),
     email,
@@ -21,6 +22,9 @@ function summarize(invitation, now) {
     createdAt,
     revokedBy,
     revokedAt,
+    acceptedBy: acceptedBy ?? null,
+    acceptedAt: acceptedAt ?? null,
+    stayId: stayId ?? null,
   };
 }
 
@@ -54,7 +58,7 @@ class PgAdminInvitationService {
     );
 
     const token = randomBytes(32).toString("base64url");
-    const tokenHash = createHash("sha256").update(token).digest("hex");
+    const tokenHash = hashInvitationToken(token);
     try {
       const invitation = await this.invitationModel.create({
         email: address, tokenHash, issuedBy, expiresAt: new Date(now.getTime() + lifetimeMs),
