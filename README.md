@@ -55,6 +55,16 @@ unset staysync_admin_password
 
 When running the backend directly, pipe the password into `node src/scripts/create-superadmin.js <email>` from `backend`. The script uses the configured `Mongo_URI`. Sign in through `POST /api/auth/superadmin/signin` with a JSON body containing `email` and `password`.
 
+Use the superadmin bearer token to manage PG onboarding invitations.
+
+| Method | Endpoint | What it does |
+| --- | --- | --- |
+| POST | `/api/superadmin/invitations` | Issues a 72-hour invitation for the email in the JSON body. The response includes the token once. |
+| GET | `/api/superadmin/invitations` | Lists invitation status and expiry. Pass `nextCursor` back as the `before` query parameter to get the next page. |
+| POST | `/api/superadmin/invitations/:id/revoke` | Revokes a pending invitation and records who revoked it. |
+
+The server stores a hash of the invitation token. A revoked or expired invitation can be replaced with a new one. Completing PG onboarding from an invitation is a separate step.
+
 ## Complaint triage
 
 Set `OPENAI_API_KEY` in the backend environment to enable `POST /api/complaints/:id/triage` for a property admin. It returns a suggested priority, reason, next action, draft reply, and supporting complaint records. `OPENAI_TRIAGE_MODEL` optionally overrides the default `gpt-5.4-mini` model.

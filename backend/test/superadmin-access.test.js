@@ -1,10 +1,11 @@
 const assert = require("node:assert/strict");
-const { randomUUID } = require("node:crypto");
+const { createHash, randomUUID } = require("node:crypto");
 const { once } = require("node:events");
 const { test } = require("node:test");
 const bcrypt = require("bcrypt");
 const mongoose = require("mongoose");
 const app = require("../src/app");
+const PgAdminInvitation = require("../src/models/PgAdminInvitation");
 const Room = require("../src/models/Room");
 const Stay = require("../src/models/Stay");
 const User = require("../src/models/User");
@@ -59,6 +60,9 @@ test("superadmin and PG admin access", { skip: !mongoUri && "Set TEST_MONGO_URI"
     request("POST", "/auth/superadmin/signin", { body: { email: user.email, password: inputPassword } });
   const pgSignIn = (user, code) =>
     request("POST", "/auth/signin", { body: { email: user.email, password, code } });
+  const invitations = "/superadmin/invitations";
+  const invite = (token, email) => request("POST", invitations, { token, body: { email } });
+  const revoke = (token, id) => request("POST", `${invitations}/${id}/revoke`, { token });
 
   await t.test("accounts are validated against their role's PG scope", async () => {
     await assert.rejects(createUser("unscoped-admin", "admin"), { name: "ValidationError" });
@@ -111,5 +115,89 @@ test("superadmin and PG admin access", { skip: !mongoUri && "Set TEST_MONGO_URI"
       assert.deepEqual(rooms.body.map(room => room.roomNumber), [expectedRoom]);
     }
     assert.equal((await pgSignIn(firstAdmin, otherStay.code)).status, 401);
+  });
+
+  await t.test("invitation management is restricted to platform superadmins", async () => {
+    const admin = await pgSignIn(firstAdmin, stay.code);
+    const tenant = await pgSignIn(resident, stay.code);
+    const unusedId = String(new mongoose.Types.ObjectId());
+    for (const [token, expected] of [[undefined, 401], [admin.body.token, 403], [tenant.body.token, 403]]) {
+      assert.equal((await request("GET", invitations, { token })).status, expected);
+      assert.equal((await invite(token, "blocked@example.test")).status, expected);
+      assert.equal((await revoke(token, unusedId)).status, expected);
+    }
+    assert.equal(await PgAdminInvitation.countDocuments(), 0);
+  });
+
+  await t.test("concurrent requests produce one active invitation and only its creator sees the token", async () => {
+    const { body: { token } } = await platformSignIn(superAdmin);
+    assert.equal((await invite(token, "missing-domain")).status, 400);
+    const [first, second] = await Promise.all([
+      invite(token, " future-admin@EXAMPLE.TEST "),
+      invite(token, "future-admin@example.test"),
+    ]);
+    assert.deepEqual([first.status, second.status].sort(), [201, 409]);
+    const created = first.status === 201 ? first : second;
+    const { invitation, token: secret } = created.body;
+    assert.equal(created.headers.get("cache-control"), "no-store");
+    assert.equal(invitation.email, "future-admin@example.test");
+    assert.equal(invitation.issuedBy, superAdmin.id);
+    assert.equal(invitation.status, "pending");
+    assert.match(secret, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(invitation.tokenHash, undefined);
+    const stored = await PgAdminInvitation.findById(invitation.id).select("+tokenHash").lean();
+    assert.equal(stored.tokenHash, createHash("sha256").update(secret).digest("hex"));
+    assert.equal(stored.token, undefined);
+
+    const listed = await request("GET", invitations, { token });
+    assert.equal(listed.status, 200);
+    assert.deepEqual(listed.body, { invitations: [invitation], nextCursor: null });
+  });
+
+  await t.test("revocation is repeatable and revoked or expired invitations can be replaced", async () => {
+    const { body: { token } } = await platformSignIn(superAdmin);
+    assert.equal((await revoke(token, "invalid")).status, 400);
+    assert.equal((await revoke(token, new mongoose.Types.ObjectId())).status, 404);
+    const first = await invite(token, "replacement@example.test");
+    const firstId = first.body.invitation.id;
+    const revoked = await revoke(token, firstId);
+    assert.equal(revoked.status, 200);
+    assert.equal(revoked.body.status, "revoked");
+    assert.equal(revoked.body.revokedBy, superAdmin.id);
+    assert.ok(revoked.body.revokedAt);
+    assert.deepEqual((await revoke(token, firstId)).body, revoked.body);
+
+    const second = await invite(token, "replacement@example.test");
+    assert.equal(second.status, 201);
+    assert.notEqual(second.body.token, first.body.token);
+    const secondId = second.body.invitation.id;
+    await PgAdminInvitation.updateOne({ _id: secondId }, { $set: { expiresAt: new Date(0) } });
+    const listed = await request("GET", invitations, { token });
+    assert.equal(listed.body.invitations.find(item => item.id === secondId).status, "expired");
+    assert.equal((await revoke(token, secondId)).status, 409);
+    assert.equal((await invite(token, "replacement@example.test")).status, 201);
+    assert.equal((await PgAdminInvitation.findById(secondId)).status, "expired");
+  });
+
+  await t.test("invitation history is paginated and accepts a valid cursor only", async () => {
+    const { body: { token } } = await platformSignIn(superAdmin);
+    await PgAdminInvitation.insertMany(Array.from({ length: 26 }, (_, i) => {
+      const email = `page-${i}@example.test`;
+      return {
+        email,
+        tokenHash: createHash("sha256").update(email).digest("hex"),
+        expiresAt: new Date(Date.now() + 60000),
+        issuedBy: superAdmin._id,
+      };
+    }));
+    assert.equal((await request("GET", `${invitations}?before=invalid`, { token })).status, 400);
+    const first = await request("GET", invitations, { token });
+    assert.equal(first.body.invitations.length, 25);
+    assert.equal(first.body.nextCursor, first.body.invitations.at(-1).id);
+    const second = await request("GET", `${invitations}?before=${first.body.nextCursor}`, { token });
+    assert.equal(second.body.nextCursor, null);
+    const ids = [...first.body.invitations, ...second.body.invitations].map(item => item.id);
+    assert.equal(ids.length, await PgAdminInvitation.countDocuments());
+    assert.equal(new Set(ids).size, ids.length);
   });
 });

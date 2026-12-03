@@ -14,4 +14,12 @@ function requirePgRole(allowedRoles, message) {
 const requirePgAdmin = requirePgRole([roles.PG_ADMIN], "PG admin access only");
 const requirePgMember = requirePgRole(pgRoles, "PG member access only");
 
-module.exports = { requirePgAdmin, requirePgMember };
+function requireSuperAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ message: "Unauthorized" });
+  if (req.user.role !== roles.SUPER_ADMIN || req.user.stayId !== null) {
+    return res.status(403).json({ message: "Superadmin access only" });
+  }
+  next();
+}
+
+module.exports = { requirePgAdmin, requirePgMember, requireSuperAdmin };
