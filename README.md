@@ -18,4 +18,6 @@ Sign in with your StaySync password first. In Profile → Security → Google ac
 
 Set `OPENAI_API_KEY` in the backend environment to enable `POST /api/complaints/:id/triage` for a property admin. It returns a suggested priority, reason, next action, draft reply, and supporting complaint records. `OPENAI_TRIAGE_MODEL` optionally overrides the default `gpt-5.4-mini` model.
 
+In the admin Issues page, choose **AI triage** on a complaint and select **Generate recommendation**.
+
 Triage sends limited complaint excerpts to the OpenAI API. The backend omits resident account details and redacts common email addresses and phone numbers from those excerpts. The tools can read related complaints and room history within the requesting admin's PG. The admin reviews the recommendation before taking action.

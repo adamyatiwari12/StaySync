@@ -1,5 +1,11 @@
 import API from "@/lib/axios";
-import { Complaint, ComplaintStatusUpdate, CreateComplaintData, ResidentComplaint } from "@/types/complaint";
+import type {
+    Complaint,
+    ComplaintStatusUpdate,
+    ComplaintTriageRecommendation,
+    CreateComplaintData,
+    ResidentComplaint,
+} from "@/types/complaint";
 import { AxiosResponse } from "axios";
 
 export const getComplaints = (): Promise<AxiosResponse<Complaint[]>> => {
@@ -11,6 +17,10 @@ export const updateComplaintStatus = (
     status: Complaint["status"],
 ): Promise<AxiosResponse<ComplaintStatusUpdate>> => {
     return API.put(`/complaints/${id}/status`, { status });
+}
+
+export const requestComplaintTriage = (id: string, signal: AbortSignal) => {
+    return API.post<ComplaintTriageRecommendation>(`/complaints/${id}/triage`, undefined, { signal });
 }
 
 export const createComplaint = (data: CreateComplaintData) => {

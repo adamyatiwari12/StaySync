@@ -25,6 +25,21 @@ export type ResidentComplaint = Omit<Complaint, "tenantId"> & { tenantId: string
 
 export type ComplaintStatusUpdate = Pick<Complaint, "status" | "resolvedAt"> & { message: string };
 
+export type ComplaintTriagePriority = "low" | "normal" | "high" | "urgent";
+
+export type ComplaintTriageEvidence = Pick<Complaint, "category" | "description" | "status" | "createdAt"> & {
+  id: string;
+  sameRoom: boolean;
+};
+
+export interface ComplaintTriageRecommendation {
+  priority: ComplaintTriagePriority;
+  reason: string;
+  nextAction: string;
+  draftReply: string;
+  evidence: ComplaintTriageEvidence[];
+}
+
 export interface CreateComplaintData {
   category: string;
   description: string;

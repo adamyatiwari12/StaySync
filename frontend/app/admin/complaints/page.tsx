@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import ProtectedRoute from "@/components/home/ProtectedRoute";
+import ComplaintTriageDialog from "@/components/admin/ComplaintTriageDialog";
 import {
   getComplaints,
   updateComplaintStatus,
@@ -16,6 +17,7 @@ import {
   AlertCircle,
   MoreVertical,
   Loader2,
+  Sparkles,
 } from "lucide-react";
 import Navbar from "@/components/layout/Navbar";
 
@@ -27,6 +29,7 @@ export default function AdminComplaintsPage() {
   const [statusFilter, setStatusFilter] =
     useState<ComplaintStatus | "all">("all");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [triageComplaint, setTriageComplaint] = useState<Complaint | null>(null);
 
   useEffect(() => {
     const fetchComplaints = async () => {
@@ -234,22 +237,33 @@ export default function AdminComplaintsPage() {
                           {new Date(c.createdAt).toLocaleDateString()}
                         </td>
 
-                        <td className="px-6 py-4 text-right">
-                          <select
-                            disabled={updatingId === c._id}
-                            value={c.status}
-                            onChange={(e) =>
-                              handleStatusChange(
-                                c._id,
-                                e.target.value as ComplaintStatus
-                              )
-                            }
-                            className="text-xs border border-border rounded-md py-1.5 pl-2 pr-8 bg-background-muted text-text-primary focus:ring-2 focus:ring-ring outline-none disabled:opacity-50"
-                          >
-                            <option value="open">Open</option>
-                            <option value="in_progress">In Progress</option>
-                            <option value="resolved">Resolved</option>
-                          </select>
+                        <td className="px-6 py-4">
+                          <div className="flex items-center justify-end gap-2 whitespace-nowrap">
+                            <button
+                              type="button"
+                              aria-haspopup="dialog"
+                              onClick={() => setTriageComplaint(c)}
+                              className="inline-flex items-center gap-1.5 rounded-md border border-primary/25 bg-primary/5 px-2.5 py-1.5 text-xs font-medium text-primary-dark hover:bg-primary/10"
+                            >
+                              <Sparkles className="size-3.5" aria-hidden="true" />
+                              AI triage
+                            </button>
+                            <select
+                              disabled={updatingId === c._id}
+                              value={c.status}
+                              onChange={(e) =>
+                                handleStatusChange(
+                                  c._id,
+                                  e.target.value as ComplaintStatus
+                                )
+                              }
+                              className="text-xs border border-border rounded-md py-1.5 pl-2 pr-8 bg-background-muted text-text-primary focus:ring-2 focus:ring-ring outline-none disabled:opacity-50"
+                            >
+                              <option value="open">Open</option>
+                              <option value="in_progress">In Progress</option>
+                              <option value="resolved">Resolved</option>
+                            </select>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -259,6 +273,12 @@ export default function AdminComplaintsPage() {
             )}
           </div>
         </div>
+        {triageComplaint && (
+          <ComplaintTriageDialog
+            complaint={triageComplaint}
+            onClose={() => setTriageComplaint(null)}
+          />
+        )}
       </div>
     </ProtectedRoute>
   );
