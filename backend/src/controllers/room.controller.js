@@ -45,30 +45,17 @@ const createRoom = async (req, res) => {
   }
 };
 
-const getRooms = async (req, res) => {
+const roomListHandler = (options) => async (req, res) => {
   try {
-    const rooms = await Room.find({
-      stayId: req.user.stayId
-    }).populate("tenants", "username email");
-
+    const rooms = await roomService.listRooms(req.user.stayId, options);
     res.status(200).json(rooms);
   } catch (error) {
-    res.status(500).json({ message: "Server error" });
+    sendRoomOperationError(res, error);
   }
 };
 
-const getAvailableRooms = async (req, res) => {
-  try {
-    const rooms = await Room.find({
-      stayId: req.user.stayId,
-      isAvailable: true
-    }).populate("tenants", "username email");
-
-    res.status(200).json(rooms);
-  } catch (error) {
-    res.status(500).json({ message: "Server error" });
-  }
-};
+const getRooms = roomListHandler();
+const getAvailableRooms = roomListHandler({ availableOnly: true });
 
 const assignTenant = async (req, res) => {
   try {

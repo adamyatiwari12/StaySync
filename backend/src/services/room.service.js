@@ -11,6 +11,17 @@ class RoomService {
     this.userModel = userModel;
   }
 
+  listRooms(stayId, { availableOnly = false } = {}) {
+    const filter = { stayId };
+    if (availableOnly) filter.isAvailable = true;
+
+    return this.roomModel.find(filter).populate({
+      path: "tenants",
+      match: { stayId },
+      select: "username email",
+    }).exec();
+  }
+
   async createRoom(stayId, { roomNumber, floor, capacity, rentAmount }) {
     const existingRoom = await this.roomModel.exists({ stayId, roomNumber });
     if (existingRoom) return null;

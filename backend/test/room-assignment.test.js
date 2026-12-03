@@ -153,4 +153,31 @@ test("room assignment invariants", { skip: !uri && "Set ROOM_TEST_MONGO_URI", ti
     assert.equal((await assign(room, admin)).status, 404);
     assert.equal((await Room.findById(room.id)).occupiedCount, 0);
   });
+
+  await t.test("room lists scope rooms and populated residents to the current property", async () => {
+    const otherStayId = new mongoose.Types.ObjectId();
+    const resident = await createUser("listed-resident");
+    const otherResident = await createUser("other-resident", otherStayId);
+    const open = await createRoom("105");
+    const full = await Room.create({
+      stayId, roomNumber: "106", capacity: 2, floor: 1, rentAmount: 100,
+      occupiedCount: 2, isAvailable: false, tenants: [resident._id, otherResident._id],
+    });
+    const otherRoom = await Room.create({
+      stayId: otherStayId, roomNumber: "105", capacity: 1, floor: 1, rentAmount: 100,
+    });
+
+    const all = await request("GET", "");
+    assert.equal(all.status, 200);
+    assert.ok(all.body.every(room => room.stayId === stayId.toString()));
+    assert.deepEqual(all.body.find(room => room._id === full.id).tenants, [
+      { _id: resident.id, username: resident.username, email: resident.email },
+    ]);
+
+    const available = await request("GET", "/available");
+    assert.equal(available.status, 200);
+    assert.ok(available.body.some(room => room._id === open.id));
+    assert.ok(available.body.every(room => room.isAvailable && room.stayId === stayId.toString()));
+    assert.ok(!available.body.some(room => room._id === full.id || room._id === otherRoom.id));
+  });
 });
