@@ -7,7 +7,7 @@ const BillingService = require("../services/billing.service");
 const { CheckoutService, CheckoutError } = require("../services/checkout.service");
 
 const billingService = new BillingService({ paymentModel: Payment, roomModel: Room, userModel: User });
-const checkoutService = new CheckoutService(Payment, razorpay, process.env.RAZORPAY_KEY_SECRET);
+const checkoutService = razorpay && new CheckoutService(Payment, razorpay, process.env.RAZORPAY_KEY_SECRET?.trim());
 const checkoutErrorStatus = { not_found: 404, invalid_amount: 400, invalid_payment: 400, bill_changed: 409 };
 
 function sendCheckoutError(res, error, message) {
@@ -72,6 +72,8 @@ const deletePayment = async (req, res) => {
 };
 
 const createRazorpayOrder = async (req, res) => {
+  if (!checkoutService) return res.status(503).json({ message: "Online checkout is not configured" });
+
   try {
     const order = await checkoutService.createOrder({
       paymentId: req.params.id,
@@ -79,13 +81,15 @@ const createRazorpayOrder = async (req, res) => {
       tenantId: req.user.userId,
     });
 
-    res.json({ ...order, key: process.env.RAZORPAY_KEY_ID });
+    res.json({ ...order, key: process.env.RAZORPAY_KEY_ID?.trim() });
   } catch (error) {
     sendCheckoutError(res, error, "Failed to create order");
   }
 };
 
 const verifyRazorpayPayment = async (req, res) => {
+  if (!checkoutService) return res.status(503).json({ message: "Online checkout is not configured" });
+
   try {
     const {
       paymentId,
