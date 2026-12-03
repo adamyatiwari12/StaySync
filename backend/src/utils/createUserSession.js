@@ -8,7 +8,7 @@ module.exports = function createUserSession(user) {
       username: user.username,
       email: user.email,
       role: user.role,
-      stayId: user.stayId,
+      stayId: user.stayId ?? null,
     },
   };
 };

@@ -1,13 +1,13 @@
 const express = require("express");
 const router = express.Router();
 const { getAllComplaints, updateComplaintStatus, createComplaint, getMyComplaints, triageComplaint } = require("../controllers/complaint.controller");
-const protect = require("../middlewares/auth.middleware") 
-const isAdmin = require("../middlewares/role.middleware")   
+const protect = require("../middlewares/auth.middleware");
+const { requirePgAdmin, requirePgMember } = require("../middlewares/role.middleware");
 
-router.get("/", protect, isAdmin, getAllComplaints);
-router.put("/:id/status", protect, isAdmin, updateComplaintStatus);
-router.post("/:id/triage", protect, isAdmin, triageComplaint);
-router.post("/", protect, createComplaint); 
-router.get("/my", protect, getMyComplaints);    
+router.get("/", protect, requirePgAdmin, getAllComplaints);
+router.put("/:id/status", protect, requirePgAdmin, updateComplaintStatus);
+router.post("/:id/triage", protect, requirePgAdmin, triageComplaint);
+router.post("/", protect, requirePgMember, createComplaint);
+router.get("/my", protect, requirePgMember, getMyComplaints);
 
 module.exports = router;

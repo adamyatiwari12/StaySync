@@ -1,6 +1,12 @@
 const jwt = require("jsonwebtoken");
 const { isObjectIdOrHexString } = require("mongoose");
 const User = require("../models/User");
+const { roles, pgRoles } = require("../auth/roles");
+
+function hasValidScope({ role, stayId }) {
+  if (role === roles.SUPER_ADMIN) return stayId == null;
+  return pgRoles.includes(role) && isObjectIdOrHexString(stayId);
+}
 
 const protect = async (req, res, next) => {
   const authHeader = req.headers.authorization;
@@ -17,8 +23,7 @@ const protect = async (req, res, next) => {
   }
 
   const sessionVersion = decoded?.sessionVersion ?? 0;
-  if (!isObjectIdOrHexString(decoded?.userId) || !decoded.role || !Number.isFinite(decoded.exp) ||
-      (decoded.role !== "super_admin" && !isObjectIdOrHexString(decoded.stayId)) ||
+  if (!isObjectIdOrHexString(decoded?.userId) || !hasValidScope(decoded) || !Number.isFinite(decoded.exp) ||
       !Number.isSafeInteger(sessionVersion) || sessionVersion < 0) {
     return res.status(401).json({ message: "Invalid token payload" });
   }

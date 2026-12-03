@@ -1,20 +1,17 @@
-const isAdmin = (req, res, next) => {
-  if (!req.user || !req.user.role) {
-    return res.status(401).json({ message: "Unauthorized" });
-  }
+const { roles, pgRoles } = require("../auth/roles");
 
-  if (!["admin", "super_admin"].includes(req.user.role)) {
-    return res.status(403).json({ message: "Admin access only" });
-  }
+// Runs after protect has verified the role and scope against the current account.
+function requirePgRole(allowedRoles, message) {
+  return (req, res, next) => {
+    if (!req.user) return res.status(401).json({ message: "Unauthorized" });
+    if (!req.user.stayId || !allowedRoles.includes(req.user.role)) {
+      return res.status(403).json({ message });
+    }
+    next();
+  };
+}
 
-  next();
-};
+const requirePgAdmin = requirePgRole([roles.PG_ADMIN], "PG admin access only");
+const requirePgMember = requirePgRole(pgRoles, "PG member access only");
 
-const isTenant = (req, res, next) => {
-  if (!req.user || req.user.role !== "tenant") {
-    return res.status(403).json({ message: "Tenant access only" });
-  }
-  next();
-};
-
-module.exports = isAdmin,isTenant;
+module.exports = { requirePgAdmin, requirePgMember };

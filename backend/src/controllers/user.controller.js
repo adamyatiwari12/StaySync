@@ -1,6 +1,7 @@
 const bcrypt = require("bcrypt");
+const { roles } = require("../auth/roles");
 const User = require("../models/User");
-const { validatePasswordStrength } = require("../utils/passwordValidator");
+const { validatePasswordStrength, validateSuperAdminPassword } = require("../utils/passwordValidator");
 const { issueUserToken } = require("../utils/generateToken");
 
 const getTenants = async (req, res) => {
@@ -73,6 +74,9 @@ const changePassword = async (req, res) => {
     if (typeof currentPassword !== "string" || !currentPassword || typeof newPassword !== "string" || !newPassword) {
       return res.status(400).json({ message: "Current and new passwords are required" });
     }
+    if (req.user.role === roles.SUPER_ADMIN && Buffer.byteLength(currentPassword, "utf8") > 72) {
+      return res.status(400).json({ message: "Current password must be at most 72 bytes" });
+    }
 
     const user = await User.findById(req.user.userId || req.user._id);
     if (!user) {
@@ -91,7 +95,10 @@ const changePassword = async (req, res) => {
     }
 
     // Validate password strength
-    const validation = validatePasswordStrength(newPassword);
+    const isSuperAdmin = user.role === roles.SUPER_ADMIN;
+    const validation = isSuperAdmin
+      ? validateSuperAdminPassword(newPassword)
+      : validatePasswordStrength(newPassword);
     if (!validation.isValid) {
       return res.status(400).json({ 
         message: "Password does not meet security requirements",
@@ -99,7 +106,7 @@ const changePassword = async (req, res) => {
       });
     }
 
-    const password = await bcrypt.hash(newPassword, 10);
+    const password = await bcrypt.hash(newPassword, isSuperAdmin ? 12 : 10);
     const updated = await User.findOneAndUpdate(
       { _id: user._id, password: user.password },
       { $set: { password }, $inc: { sessionVersion: 1 } },

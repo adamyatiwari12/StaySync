@@ -1,14 +1,29 @@
 const bcrypt = require("bcrypt");
+const { roles, pgRoles } = require("../auth/roles");
 const User = require("../models/User");
 const Stay = require("../models/Stay");
 const createUserSession = require("../utils/createUserSession");
 const { validatePasswordStrength } = require("../utils/passwordValidator");
 
+function hasCredentials(email, password) {
+  return typeof email === "string" && email.trim() && typeof password === "string" && password.length > 0;
+}
+
+async function sendPasswordSession(res, user, password) {
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    return res.status(401).json({ message: "Invalid credentials" });
+  }
+
+  res.set("Cache-Control", "no-store");
+  return res.json({ message: "Login successful", ...createUserSession(user) });
+}
+
 const signUp = async (req, res) => {
   try {
-    const { username, email, password, code } = req.body;
+    const { username, email, password, code } = req.body || {};
 
-    if (!username || !email || !password || !code) {
+    if (!hasCredentials(email, password) || typeof username !== "string" || !username.trim() ||
+        typeof code !== "string" || !code) {
       return res.status(400).json({ message: "All required fields missing" });
     }
 
@@ -41,7 +56,7 @@ const signUp = async (req, res) => {
       username,
       email,
       password: hashedPassword,
-      role: "tenant",
+      role: roles.TENANT,
       stayId: stay._id
     });
 
@@ -59,9 +74,9 @@ const signUp = async (req, res) => {
 
 const signIn = async (req, res) => {
   try {
-    const { email, password, code } = req.body;
+    const { email, password, code } = req.body || {};
 
-    if (!email || !password || !code) {
+    if (!hasCredentials(email, password) || typeof code !== "string" || !code) {
       return res.status(400).json({ message: "Email, password and PG code required" });
     }
 
@@ -72,22 +87,11 @@ const signIn = async (req, res) => {
 
     const user = await User.findOne({
       email,
-      stayId: stay._id
+      stayId: stay._id,
+      role: { $in: pgRoles },
     }).select("+sessionVersion");
 
-    if (!user) {
-      return res.status(401).json({ message: "Invalid credentials" });
-    }
-
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      return res.status(401).json({ message: "Invalid credentials" });
-    }
-
-    return res.json({
-      message: "Login successful",
-      ...createUserSession(user),
-    });
+    return await sendPasswordSession(res, user, password);
 
   } catch (error) {
     console.error(error);
@@ -95,4 +99,22 @@ const signIn = async (req, res) => {
   }
 };
 
-module.exports = { signUp, signIn };
+const signInAsSuperAdmin = async (req, res) => {
+  const { email, password } = req.body || {};
+  if (!hasCredentials(email, password) || Buffer.byteLength(password, "utf8") > 72) {
+    return res.status(400).json({ message: "Valid email and password required" });
+  }
+
+  try {
+    const user = await User.findOne({
+      email: email.trim().toLowerCase(),
+      role: roles.SUPER_ADMIN,
+      stayId: null,
+    }).select("+sessionVersion");
+    return await sendPasswordSession(res, user, password);
+  } catch {
+    return res.status(500).json({ message: "Login failed" });
+  }
+};
+
+module.exports = { signUp, signIn, signInAsSuperAdmin };

@@ -1,3 +1,5 @@
+const { pgRoles } = require("../auth/roles");
+
 class GoogleAuthError extends Error {
   constructor(code, message) {
     super(message);
@@ -22,7 +24,7 @@ class GoogleAuthService {
     const stay = await this.stayModel.findOne({ code }).select("_id");
     if (!stay) throw new GoogleAuthError("invalid_pg", "Invalid PG code");
 
-    const user = await this.userModel.findOne({ stayId: stay._id, googleSubject: identity.sub })
+    const user = await this.userModel.findOne({ stayId: stay._id, role: { $in: pgRoles }, googleSubject: identity.sub })
       .select("username email role stayId +sessionVersion");
     if (!user) {
       throw new GoogleAuthError("not_linked", "Sign in with your password and link Google in your profile first");

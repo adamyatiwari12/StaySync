@@ -1,14 +1,16 @@
 const express = require("express");
-const { signUp, signIn } = require("../controllers/auth.controller");
+const { signUp, signIn, signInAsSuperAdmin } = require("../controllers/auth.controller");
 const { signInWithGoogle, linkGoogle, getGoogleLink } = require("../controllers/google-auth.controller");
 const protect = require("../middlewares/auth.middleware");
+const { requirePgMember } = require("../middlewares/role.middleware");
 
 const router = express.Router();
 
 router.post("/signup", signUp);
 router.post("/signin", signIn);
+router.post("/superadmin/signin", signInAsSuperAdmin);
 router.post("/google", signInWithGoogle);
-router.get("/google/status", protect, getGoogleLink);
-router.post("/google/link", protect, linkGoogle);
+router.get("/google/status", protect, requirePgMember, getGoogleLink);
+router.post("/google/link", protect, requirePgMember, linkGoogle);
 
 module.exports = router;

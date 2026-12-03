@@ -38,6 +38,23 @@ Create a Web application OAuth client in Google Cloud. Add the frontend origins 
 
 Sign in with your StaySync password first. In Profile → Security → Google account, confirm your current password and choose a Google account with the same verified email. On the sign-in page, enter that PG's code to see the Google button.
 
+## Superadmin accounts
+
+A superadmin account belongs to the platform. PG admins and residents sign in with a PG code and act within their assigned PG.
+
+From the repository root, create a platform account in the running Docker stack. The prompt reads the password without displaying it. Use at least 12 characters with upper and lower case, a number, and a symbol.
+
+```sh
+printf 'Superadmin password: '
+IFS= read -rs staysync_admin_password
+printf '\n'
+printf '%s\n' "$staysync_admin_password" |
+  docker compose exec -T backend node src/scripts/create-superadmin.js superadmin@example.test
+unset staysync_admin_password
+```
+
+When running the backend directly, pipe the password into `node src/scripts/create-superadmin.js <email>` from `backend`. The script uses the configured `Mongo_URI`. Sign in through `POST /api/auth/superadmin/signin` with a JSON body containing `email` and `password`.
+
 ## Complaint triage
 
 Set `OPENAI_API_KEY` in the backend environment to enable `POST /api/complaints/:id/triage` for a property admin. It returns a suggested priority, reason, next action, draft reply, and supporting complaint records. `OPENAI_TRIAGE_MODEL` optionally overrides the default `gpt-5.4-mini` model.

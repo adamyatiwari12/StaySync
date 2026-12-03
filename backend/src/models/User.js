@@ -1,11 +1,21 @@
 const mongoose = require("mongoose");
+const { roles } = require("../auth/roles");
 
 const userSchema = new mongoose.Schema(
   {
     stayId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Stay",
-      required: true
+      default: null,
+      required() {
+        return this.role !== roles.SUPER_ADMIN;
+      },
+      validate: {
+        validator(stayId) {
+          return stayId == null || this.role !== roles.SUPER_ADMIN;
+        },
+        message: "Superadmins cannot belong to a PG",
+      },
     },
 
     username: {
@@ -28,8 +38,8 @@ const userSchema = new mongoose.Schema(
 
     role: {
       type: String,
-      enum: ["admin", "tenant", "super_admin"],
-      default: "tenant"
+      enum: Object.values(roles),
+      default: roles.TENANT
     },
 
     sessionVersion: { type: Number, default: 0, select: false },

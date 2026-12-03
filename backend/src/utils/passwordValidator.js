@@ -1,8 +1,8 @@
-const validatePasswordStrength = (password) => {
+const validatePasswordStrength = (password, minLength = 8) => {
   const errors = [];
 
-  if (password.length < 8) {
-    errors.push("Password must be at least 8 characters long");
+  if (password.length < minLength) {
+    errors.push(`Password must be at least ${minLength} characters long`);
   }
 
   if (!/[A-Z]/.test(password)) {
@@ -27,4 +27,10 @@ const validatePasswordStrength = (password) => {
   };
 };
 
-module.exports = { validatePasswordStrength };
+const validateSuperAdminPassword = (password) => {
+  const { errors } = validatePasswordStrength(password, 12);
+  if (Buffer.byteLength(password, "utf8") > 72) errors.push("Password must be at most 72 bytes");
+  return { isValid: errors.length === 0, errors };
+};
+
+module.exports = { validatePasswordStrength, validateSuperAdminPassword };
