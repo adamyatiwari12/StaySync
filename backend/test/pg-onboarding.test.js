@@ -166,4 +166,51 @@ test("PG onboarding with an invitation", { skip: !mongoUri && "Set TEST_MONGO_UR
     assert.equal(await Stay.countDocuments({ code: { $in: codes } }), 1);
     assert.equal(await User.countDocuments({ email: invitation.email }), 1);
   });
+
+  await t.test("revoking a co-admin in one newly onboarded PG leaves their other PG account active", async () => {
+    const email = "shared-co-admin@example.test";
+    async function onboard(code) {
+      const { token } = await invite(`owner-${code.toLowerCase()}@example.test`);
+      const owner = await redeem(token, code, { stayName: `${code} PG` });
+      assert.equal(owner.status, 201);
+
+      const invitation = await request("POST", "/pg-admins/invitations", {
+        token: owner.body.token, body: { email },
+      });
+      assert.equal(invitation.status, 201);
+      const admin = await request("POST", "/auth/co-admin-onboarding", {
+        body: { token: invitation.body.token, username: "Shared co-admin", password },
+      });
+      assert.equal(admin.status, 201);
+      assert.equal(admin.body.user.stayId, owner.body.stay.id);
+
+      const room = await request("POST", "/rooms", {
+        token: admin.body.token, body: { roomNumber: "101", floor: 1, capacity: 2, rentAmount: 5000 },
+      });
+      assert.equal(room.status, 201);
+      return { owner: owner.body, admin: admin.body, roomId: room.body.room._id };
+    }
+
+    const [maple, oak] = await Promise.all([onboard("MULTI-MAPLE"), onboard("MULTI-OAK")]);
+    assert.notEqual(maple.admin.user.id, oak.admin.user.id);
+    const listRoomIds = async token => {
+      const rooms = await request("GET", "/rooms", { token });
+      assert.equal(rooms.status, 200);
+      return rooms.body.map(room => room._id);
+    };
+    assert.deepEqual(await listRoomIds(maple.admin.token), [maple.roomId]);
+    assert.deepEqual(await listRoomIds(oak.admin.token), [oak.roomId]);
+
+    const revokePath = `/pg-admins/${maple.admin.user.id}/revoke`;
+    assert.equal((await request("POST", revokePath, { token: oak.owner.token })).status, 404);
+    assert.equal((await request("POST", revokePath, { token: maple.owner.token })).status, 200);
+    assert.equal((await request("GET", "/rooms", { token: maple.admin.token })).status, 401);
+    assert.deepEqual(await listRoomIds(oak.admin.token), [oak.roomId]);
+
+    const signIn = code => request("POST", "/auth/signin", { body: { code, email, password } });
+    assert.equal((await signIn(maple.owner.stay.code)).status, 401);
+    const oakLogin = await signIn(oak.owner.stay.code);
+    assert.equal(oakLogin.status, 200);
+    assert.equal(oakLogin.body.user.id, oak.admin.user.id);
+  });
 });

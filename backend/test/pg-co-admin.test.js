@@ -39,6 +39,10 @@ test("PG co-admin management", { skip: !uri && "Set TEST_MONGO_URI", timeout: 15
   await Stay.updateOne({ _id: stay._id }, { $set: { createdBy: owner._id } });
   const legacyOwner = await createUser("legacy-owner", "admin", otherStay._id);
   const legacyCoAdmin = await createUser("legacy-other-admin", "admin", otherStay._id);
+  await User.collection.updateMany(
+    { stayId: otherStay._id },
+    { $unset: { disabledAt: "", restoreTenantOnAdminRemoval: "" } }
+  );
   const resident = await createUser("resident", "tenant", stay._id);
   const operator = await createUser("platform", "super_admin");
   const ownerToken = issueUserToken(owner);
@@ -68,7 +72,9 @@ test("PG co-admin management", { skip: !uri && "Set TEST_MONGO_URI", timeout: 15
     for (const token of [issueUserToken(resident), issueUserToken(legacyCoAdmin), operatorToken]) {
       assert.equal((await issue("blocked@example.test", token)).status, 403);
     }
-    assert.deepEqual((await request("GET", adminPath, { token: legacyOwnerToken })).body.admins, [
+    const legacyLogin = await signIn(legacyOwner.email, otherStay.code);
+    assert.equal(legacyLogin.status, 200);
+    assert.deepEqual((await request("GET", adminPath, { token: legacyLogin.body.token })).body.admins, [
       { id: legacyCoAdmin.id, username: legacyCoAdmin.username, email: legacyCoAdmin.email },
     ]);
     assert.equal((await removeAdmin(owner.id.toUpperCase())).status, 403);
