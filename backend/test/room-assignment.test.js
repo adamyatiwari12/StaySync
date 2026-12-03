@@ -31,10 +31,11 @@ test("room assignment invariants", { skip: !uri && "Set TEST_MONGO_URI", timeout
   await once(server, "listening");
 
   const stayId = new mongoose.Types.ObjectId();
-  const token = generateToken({ userId: new mongoose.Types.ObjectId(), role: "admin", stayId });
   const createRoom = roomNumber => Room.create({ stayId, roomNumber, capacity: 1, floor: 1, rentAmount: 100 });
   const createUser = (username, property = stayId, role = "tenant") =>
     User.create({ username, stayId: property, role, email: `${username}@test.example`, password: "unused" });
+  const admin = await createUser("room-admin", stayId, "admin");
+  const token = generateToken({ userId: admin._id, role: admin.role, stayId });
 
   async function request(method, route, body) {
     const response = await fetch(`http://127.0.0.1:${server.address().port}/api/rooms${route}`, {

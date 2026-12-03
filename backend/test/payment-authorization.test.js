@@ -13,6 +13,24 @@ test("billing authorization", async t => {
   process.env.RAZORPAY_KEY_ID = "unused-test-key";
   process.env.RAZORPAY_KEY_SECRET = "unused-test-secret";
 
+  const stayId = "507f1f77bcf86cd799439011";
+  const tenantId = "507f1f77bcf86cd799439012";
+  const adminId = "507f1f77bcf86cd799439013";
+  const roomId = "507f1f77bcf86cd799439014";
+  const paymentId = "507f1f77bcf86cd799439015";
+  const otherResidentId = "507f1f77bcf86cd799439016";
+  const otherPropertyId = "507f1f77bcf86cd799439017";
+  const foreignResidentId = "507f1f77bcf86cd799439018";
+  const accounts = new Map([
+    [tenantId, { _id: tenantId, role: "tenant", stayId }],
+    [adminId, { _id: adminId, role: "admin", stayId }],
+    [otherResidentId, { _id: otherResidentId, role: "tenant", stayId }],
+    [foreignResidentId, { _id: foreignResidentId, role: "tenant", stayId: otherPropertyId }],
+  ]);
+  t.mock.method(User, "findById", userId => ({
+    select() { return this; },
+    async lean() { return accounts.get(userId) ?? null; },
+  }));
   t.mock.method(User, "exists", async () => ({}));
   t.mock.method(Room, "exists", async () => ({}));
   const create = t.mock.method(Payment, "create", async payment => payment);
@@ -31,12 +49,6 @@ test("billing authorization", async t => {
   const server = app.listen(0, "127.0.0.1");
   t.after(() => new Promise(resolve => server.close(resolve)));
   await once(server, "listening");
-
-  const stayId = "507f1f77bcf86cd799439011";
-  const tenantId = "507f1f77bcf86cd799439012";
-  const adminId = "507f1f77bcf86cd799439013";
-  const roomId = "507f1f77bcf86cd799439014";
-  const paymentId = "507f1f77bcf86cd799439015";
 
   async function request(method, path, {
     role, body, userId = role === "admin" ? adminId : tenantId, propertyId = stayId,
@@ -95,10 +107,7 @@ test("billing authorization", async t => {
       id: "order_test", amount, currency,
     }));
     const path = `/${paymentId}/razorpay/order`;
-    const otherResidentId = "507f1f77bcf86cd799439016";
-    const otherPropertyId = "507f1f77bcf86cd799439017";
-
-    assert.equal((await request("POST", path, { role: "tenant", propertyId: otherPropertyId })).status, 404);
+    assert.equal((await request("POST", path, { role: "tenant", userId: foreignResidentId, propertyId: otherPropertyId })).status, 404);
     assert.equal((await request("POST", path, { role: "tenant", userId: otherResidentId })).status, 404);
     assert.equal(createOrder.mock.callCount(), 0);
 

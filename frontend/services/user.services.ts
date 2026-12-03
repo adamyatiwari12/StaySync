@@ -10,7 +10,7 @@ export const updateProfile = (data: UpdateProfileData): Promise<AxiosResponse<{ 
   return API.put("/users/profile", data);
 }
 
-export const changePassword = (data: ChangePasswordData): Promise<AxiosResponse<{ message: string }>> => {
+export const changePassword = (data: ChangePasswordData): Promise<AxiosResponse<{ message: string; token: string }>> => {
   return API.put("/users/password", data);
 }
 

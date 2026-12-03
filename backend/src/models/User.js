@@ -32,6 +32,8 @@ const userSchema = new mongoose.Schema(
       default: "tenant"
     },
 
+    sessionVersion: { type: Number, default: 0, select: false },
+
     phone: String,
 
     roomId: {

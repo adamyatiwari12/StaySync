@@ -96,8 +96,12 @@ test("billing and checkout workflows", { skip: !uri && "Set TEST_MONGO_URI", tim
     await once(server, "listening");
 
     const provider = require("../src/config/razorpay");
+    const [, adminAccount] = await User.create([
+      { _id: tenantId, stayId, username: "payer", email: "payer@example.test", password: "unused" },
+      { stayId, role: "admin", username: "billing-admin", email: "billing-admin@example.test", password: "unused" },
+    ]);
     const resident = generateToken({ userId: tenantId, role: "tenant", stayId });
-    const admin = generateToken({ userId: new mongoose.Types.ObjectId(), role: "admin", stayId });
+    const admin = generateToken({ userId: adminAccount._id, role: adminAccount.role, stayId });
 
     async function request(method, path, token, body) {
       const response = await fetch(`http://127.0.0.1:${server.address().port}/api/payments${path}`, {

@@ -1,7 +1,7 @@
 const bcrypt = require("bcrypt");
 const User = require("../models/User");
 const Stay = require("../models/Stay");
-const generateToken = require("../utils/generateToken");
+const { issueUserToken } = require("../utils/generateToken");
 const { validatePasswordStrength } = require("../utils/passwordValidator");
 
 const signUp = async (req, res) => {
@@ -45,11 +45,7 @@ const signUp = async (req, res) => {
       stayId: stay._id
     });
 
-    const token = generateToken({
-      userId: user._id,
-      role: user.role,
-      stayId: user.stayId
-    });
+    const token = issueUserToken(user);
 
     return res.status(201).json({
       message: "User registered successfully",
@@ -86,7 +82,7 @@ const signIn = async (req, res) => {
     const user = await User.findOne({
       email,
       stayId: stay._id
-    });
+    }).select("+sessionVersion");
 
     if (!user) {
       return res.status(401).json({ message: "Invalid credentials" });
@@ -97,11 +93,7 @@ const signIn = async (req, res) => {
       return res.status(401).json({ message: "Invalid credentials" });
     }
 
-    const token = generateToken({
-      userId: user._id,
-      role: user.role,
-      stayId: user.stayId
-    });
+    const token = issueUserToken(user);
 
     return res.json({
       message: "Login successful",

@@ -1,6 +1,7 @@
 const bcrypt = require("bcrypt");
 const User = require("../models/User");
 const { validatePasswordStrength } = require("../utils/passwordValidator");
+const { issueUserToken } = require("../utils/generateToken");
 
 const getTenants = async (req, res) => {
   try {
@@ -67,9 +68,9 @@ const getProfile = async (req, res) => {
 
 const changePassword = async (req, res) => {
   try {
-    const { currentPassword, newPassword } = req.body;
+    const { currentPassword, newPassword } = req.body || {};
 
-    if (!currentPassword || !newPassword) {
+    if (typeof currentPassword !== "string" || !currentPassword || typeof newPassword !== "string" || !newPassword) {
       return res.status(400).json({ message: "Current and new passwords are required" });
     }
 
@@ -98,10 +99,17 @@ const changePassword = async (req, res) => {
       });
     }
 
-    user.password = await bcrypt.hash(newPassword, 10);
-    await user.save();
+    const password = await bcrypt.hash(newPassword, 10);
+    const updated = await User.findOneAndUpdate(
+      { _id: user._id, password: user.password },
+      { $set: { password }, $inc: { sessionVersion: 1 } },
+      { returnDocument: "after" }
+    ).select("role stayId +sessionVersion");
+    if (!updated) {
+      return res.status(409).json({ message: "Password has already changed; sign in again" });
+    }
 
-    res.status(200).json({ message: "Password updated successfully" });
+    res.status(200).json({ message: "Password updated successfully", token: issueUserToken(updated) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ message: "Server error" });

@@ -134,10 +134,11 @@ export default function Profile({ role }: ProfileProps) {
     setPasswordLoading(true);
 
     try {
-      await changePassword({
+      const { data } = await changePassword({
         currentPassword: passwordForm.currentPassword,
         newPassword: passwordForm.newPassword,
       });
+      if (data.token) localStorage.setItem("token", data.token);
       setPasswordSuccess("Password updated successfully.");
       setPasswordForm({ currentPassword: "", newPassword: "", confirmPassword: "" });
     } catch (err) {
