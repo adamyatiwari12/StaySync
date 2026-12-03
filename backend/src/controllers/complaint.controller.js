@@ -2,10 +2,20 @@ const { isObjectIdOrHexString } = require("mongoose");
 const Complaint = require("../models/Complaint");
 const Room = require("../models/Room");
 const User = require("../models/User");
+const OpenAIResponsesClient = require("../integrations/openai-responses");
 const { ComplaintService, ComplaintError } = require("../services/complaint.service");
+const { ComplaintTriageService, TriageError } = require("../services/complaint-triage.service");
 
 const complaintService = new ComplaintService({ complaintModel: Complaint, userModel: User, roomModel: Room });
+const triageService = new ComplaintTriageService({
+  complaintService,
+  responsesClient: new OpenAIResponsesClient({
+    apiKey: process.env.OPENAI_API_KEY?.trim(),
+    model: process.env.OPENAI_TRIAGE_MODEL?.trim() || "gpt-5.4-mini",
+  }),
+});
 const complaintErrorStatus = { access_denied: 403, invalid_status: 400, missing_room: 400, not_found: 404 };
+const triageErrorStatus = { not_found: 404, unavailable: 503, provider_error: 502, invalid_response: 502 };
 
 function sendComplaintError(res, error) {
   if (error instanceof ComplaintError) {
@@ -57,4 +67,20 @@ const getMyComplaints = async (req, res) => {
   }
 };
 
-module.exports = { getAllComplaints, updateComplaintStatus, createComplaint, getMyComplaints };
+const triageComplaint = async (req, res) => {
+  const { id } = req.params;
+  if (!isObjectIdOrHexString(id)) return res.status(400).json({ message: "Invalid complaint ID" });
+  if (!req.user.stayId) return res.status(403).json({ message: "A property is required for AI triage" });
+
+  res.set("Cache-Control", "no-store");
+  try {
+    res.json(await triageService.review(req.user.stayId, id));
+  } catch (error) {
+    if (error instanceof TriageError) {
+      return res.status(triageErrorStatus[error.code]).json({ message: error.message });
+    }
+    sendComplaintError(res, error);
+  }
+};
+
+module.exports = { getAllComplaints, updateComplaintStatus, createComplaint, getMyComplaints, triageComplaint };

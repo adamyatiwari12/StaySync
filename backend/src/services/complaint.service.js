@@ -1,4 +1,6 @@
 const statuses = new Set(["open", "in_progress", "resolved"]);
+const triageFields = "category description status createdAt roomId";
+const dayMs = 24 * 60 * 60 * 1000;
 
 class ComplaintError extends Error {
   constructor(code, message) {
@@ -28,6 +30,32 @@ class ComplaintService {
     return this.complaintModel.find(filter)
       .populate({ path: "roomId", match: { stayId: filter.stayId }, select: "roomNumber floor" })
       .sort({ createdAt: -1 });
+  }
+
+  getForTriage(stayId, complaintId) {
+    return this.complaintModel.findOne({ _id: complaintId, stayId }).select(triageFields).lean().exec();
+  }
+
+  findRelatedOpenComplaints(stayId, complaint) {
+    if (!complaint.category) return [];
+    return this.#recentTriageRecords(stayId, complaint._id, {
+      category: complaint.category,
+      status: { $in: ["open", "in_progress"] },
+      createdAt: { $gte: new Date(Date.now() - 14 * dayMs) },
+    });
+  }
+
+  getRoomHistory(stayId, complaint) {
+    if (!complaint.roomId) return [];
+    return this.#recentTriageRecords(stayId, complaint._id, {
+      roomId: complaint.roomId,
+      createdAt: { $gte: new Date(Date.now() - 30 * dayMs) },
+    });
+  }
+
+  #recentTriageRecords(stayId, complaintId, criteria) {
+    return this.complaintModel.find({ ...criteria, stayId, _id: { $ne: complaintId } })
+      .select(triageFields).sort({ createdAt: -1 }).limit(5).lean().exec();
   }
 
   async submitComplaint(stayId, tenantId, { category, description }) {

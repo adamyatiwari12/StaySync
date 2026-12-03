@@ -7,13 +7,24 @@ const mongoose = require("mongoose");
 const Complaint = require("../src/models/Complaint");
 const Room = require("../src/models/Room");
 const User = require("../src/models/User");
-const complaintRoutes = require("../src/routes/complaint.routes");
 const generateToken = require("../src/utils/generateToken");
 
 const uri = process.env.TEST_MONGO_URI;
 
 test("complaint workflows", { skip: !uri && "Set TEST_MONGO_URI", timeout: 15000 }, async t => {
   process.env.JWT_SECRET = randomUUID();
+  process.env.OPENAI_API_KEY = "unused-test-key";
+  process.env.OPENAI_TRIAGE_MODEL = "test-triage-model";
+  const modelRequests = [];
+  const modelOutputs = [];
+  const localFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url !== "https://api.openai.com/v1/responses") return localFetch(url, options);
+    modelRequests.push(JSON.parse(options.body));
+    const output = modelOutputs.shift();
+    assert.ok(output, "Unexpected request to the model");
+    return Response.json({ status: "completed", output });
+  });
   await mongoose.connect(uri, { dbName: `staysync_complaints_${randomUUID()}`, serverSelectionTimeoutMS: 5000 });
   t.after(async () => {
     try {
@@ -26,7 +37,7 @@ test("complaint workflows", { skip: !uri && "Set TEST_MONGO_URI", timeout: 15000
 
   const app = express();
   app.use(express.json());
-  app.use("/api/complaints", complaintRoutes);
+  app.use("/api/complaints", require("../src/routes/complaint.routes"));
   const server = app.listen(0, "127.0.0.1");
   t.after(() => new Promise(resolve => server.close(resolve)));
   await once(server, "listening");
@@ -115,5 +126,70 @@ test("complaint workflows", { skip: !uri && "Set TEST_MONGO_URI", timeout: 15000
     assert.equal(reopened.body.status, "open");
     assert.equal(reopened.body.resolvedAt, null);
     assert.equal((await Complaint.findById(complaint.id)).resolvedAt, null);
+  });
+
+  const toolCall = (name, id, args = {}) => [{ type: "function_call", name, call_id: id, arguments: JSON.stringify(args) }];
+  const recommendation = evidenceIds => [{
+    type: "message", role: "assistant", content: [{ type: "output_text", text: JSON.stringify({
+      priority: "high", reason: "Multiple rooms report the issue", nextAction: "Inspect the shared supply",
+      draftReply: "Thanks for reporting this. Can you confirm which taps are affected?", evidenceIds,
+    }) }],
+  }];
+
+  await t.test("triage uses model-selected lookups with evidence scoped to the admin's property", async () => {
+    const triageRoom = await Room.create({ stayId, roomNumber: "201", capacity: 2, rentAmount: 100 });
+    const report = (tenant, room, override) => Complaint.create({
+      stayId: tenant.stayId, tenantId: tenant._id, roomId: room._id, category: "Water supply",
+      description: "No water at the taps", ...override,
+    });
+    const [selected, related, history] = await Promise.all([
+      report(resident, triageRoom, { description: "No water. Contact resident@example.test or +91 98765 43210." }),
+      report(peer, localRoom),
+      report(resident, triageRoom, { category: "Plumbing", status: "resolved" }),
+      report(foreignResident, triageRoom),
+      report(peer, triageRoom, { createdAt: new Date(Date.now() - 45 * 24 * 60 * 60 * 1000) }),
+    ]);
+    const before = modelRequests.length;
+    const path = `/${selected.id}/triage`;
+    assert.equal((await request("POST", path, resident)).status, 403);
+    assert.equal((await request("POST", path, foreignAdmin)).status, 404);
+    assert.equal(modelRequests.length, before);
+
+    modelOutputs.push(
+      toolCall("find_related_open_complaints", "call_related"),
+      toolCall("get_recent_room_history", "call_history"),
+      recommendation([related.id, history.id]),
+    );
+    const response = await request("POST", path, admin, { stayId: otherStayId });
+    assert.equal(response.status, 200);
+    assert.deepEqual(response.body.evidence.map(item => item.id), [related.id, history.id]);
+    assert.equal(response.body.priority, "high");
+
+    const [first, second, third] = modelRequests.slice(before);
+    assert.equal(modelRequests.length - before, 3);
+    assert.equal(first.model, "test-triage-model");
+    assert.equal(first.store, false);
+    const original = JSON.parse(first.input[0].content).complaint;
+    assert.equal(original.description, "No water. Contact [email removed] or [phone removed].");
+    assert.equal(original.tenantId, undefined);
+    assert.equal(original.roomId, undefined);
+    assert.equal(original.stayId, undefined);
+    const toolResults = input => JSON.parse(input.at(-1).output).complaints;
+    assert.deepEqual(toolResults(second.input).map(item => item.id), [related.id]);
+    assert.deepEqual(toolResults(third.input).map(item => item.id), [history.id]);
+    assert.deepEqual(third.tools, []);
+    assert.equal((await Complaint.findById(selected.id)).status, "open");
+  });
+
+  await t.test("triage rejects invented citations and tool arguments outside its contract", async () => {
+    const selected = await fixture(resident, localRoom);
+    const path = `/${selected.id}/triage`;
+    const before = modelRequests.length;
+
+    modelOutputs.push(recommendation([new mongoose.Types.ObjectId().toString()]));
+    assert.equal((await request("POST", path, admin)).status, 502);
+    modelOutputs.push(toolCall("get_recent_room_history", "call_invalid", { stayId: otherStayId }));
+    assert.equal((await request("POST", path, admin)).status, 502);
+    assert.equal(modelRequests.length - before, 2);
   });
 });
