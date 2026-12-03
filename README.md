@@ -8,4 +8,8 @@ To run the backend suite from `backend`, set `TEST_MONGO_URI` to a test replica 
 TEST_MONGO_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' node --test
 ```
 
-The Google sign-in API uses `GOOGLE_CLIENT_ID` in the backend environment. Set it to the web application's OAuth client ID from Google Cloud. Google sign-in uses an existing StaySync account linked within its PG. Link requests require the user's current StaySync password and a verified Google email matching the account.
+## Google sign-in
+
+Create a Web application OAuth client in Google Cloud. Add the frontend origins to its authorized JavaScript origins. For the default local frontend, use `http://localhost` and `http://localhost:3000`. Set the same client ID as `GOOGLE_CLIENT_ID` in the backend environment and `NEXT_PUBLIC_GOOGLE_CLIENT_ID` in the frontend environment, then restart both apps. For a deployed frontend, set the public variable before building. [Google setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+
+Sign in with your StaySync password first. In Profile → Security → Google account, confirm your current password and choose a Google account with the same verified email. On the sign-in page, enter that PG's code to see the Google button.

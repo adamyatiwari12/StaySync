@@ -2,7 +2,9 @@
 
 import { FormEvent, ChangeEvent, useMemo } from "react";
 import { Save, Loader2, Shield, AlertCircle, CheckCircle2 } from "lucide-react";
+import { googleClientId } from "@/components/auth/GoogleIdentityButton";
 import { validatePasswordStrength, getPasswordStrength, getStrengthLabel } from "@/lib/passwordValidator";
+import GoogleAccountSettings from "./GoogleAccountSettings";
 
 interface PasswordForm {
   currentPassword: string;
@@ -207,6 +209,7 @@ export default function SecuritySettings({
           </form>
         </div>
       </div>
+      {googleClientId && <GoogleAccountSettings />}
     </div>
   );
 }

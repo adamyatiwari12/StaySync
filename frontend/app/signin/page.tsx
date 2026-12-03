@@ -1,11 +1,13 @@
 "use client";
 
-import { useState, FC, FormEvent, ChangeEvent } from "react";
-import { signin } from "@/services/auth.services";
+import { useRef, useState, FC, FormEvent, ChangeEvent } from "react";
+import { signin, signinWithGoogle } from "@/services/auth.services";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { LoginData } from "@/types/auth";
+import { AuthResponse, LoginData } from "@/types/auth";
 import { Mail, Lock, Eye, EyeOff } from "lucide-react";
+import GoogleIdentityButton, { googleClientId } from "@/components/auth/GoogleIdentityButton";
+import { saveAuthSession } from "@/lib/authSession";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 
 interface FormErrors {
@@ -23,6 +25,7 @@ const SigninPage: FC = () => {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const signInPending = useRef(false);
   const [errors, setErrors] = useState<FormErrors>({});
   const [apiError, setApiError] = useState("");
 
@@ -65,28 +68,38 @@ const SigninPage: FC = () => {
     setApiError("");
   };
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const completeSignIn = async (request: () => Promise<{ data: AuthResponse }>) => {
+    if (signInPending.current) return;
+    signInPending.current = true;
     setApiError("");
-
-    if (!validateForm()) return;
+    setLoading(true);
 
     try {
-      setLoading(true);
-      const res = await signin(form);
-      localStorage.setItem("token", res.data.token);
-      localStorage.setItem("user", JSON.stringify(res.data.user));
-
+      const { data } = await request();
+      saveAuthSession(data);
       router.push(
-        res.data.user.role === "admin"
+        data.user.role === "admin"
           ? "/admin/dashboard"
           : "/tenant/dashboard"
       );
     } catch (error: unknown) {
       setApiError(getErrorMessage(error));
     } finally {
+      signInPending.current = false;
       setLoading(false);
     }
+  };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setApiError("");
+    if (validateForm()) void completeSignIn(() => signin(form));
+  };
+
+  const handleGoogleSignIn = (credential: string) => {
+    if (!form.code.trim()) return;
+    setErrors({});
+    void completeSignIn(() => signinWithGoogle({ code: form.code, credential }));
   };
 
   return (
@@ -99,7 +112,7 @@ const SigninPage: FC = () => {
           </div>
 
           {apiError && (
-            <div className="mb-6 p-3 rounded-lg bg-error/10 border border-error/30 text-error text-sm">
+            <div role="alert" className="mb-6 p-3 rounded-lg bg-error/10 border border-error/30 text-error text-sm">
               {apiError}
             </div>
           )}
@@ -107,10 +120,11 @@ const SigninPage: FC = () => {
           <form onSubmit={handleSubmit} className="space-y-5">
 
             <div>
-              <label className="block text-sm font-medium mb-2">
+              <label htmlFor="signin-pg-code" className="block text-sm font-medium mb-2">
                 PG Code
               </label>
               <input
+                id="signin-pg-code"
                 type="text"
                 name="code"
                 value={form.code}
@@ -197,9 +211,19 @@ const SigninPage: FC = () => {
               disabled={loading}
               className="w-full py-2 rounded-lg bg-primary font-semibold"
             >
-              Login
+              {loading ? "Signing in…" : "Login"}
             </button>
           </form>
+
+          {googleClientId && (
+            <div className="mt-5 border-t border-border pt-5 text-center">
+              {form.code.trim() ? (
+                <GoogleIdentityButton busy={loading} onCredential={handleGoogleSignIn} />
+              ) : (
+                <p className="text-sm text-text-secondary">Enter your PG code to sign in with Google.</p>
+              )}
+            </div>
+          )}
 
           <div className="mt-6 text-center">
             <p className="text-text-secondary text-sm">

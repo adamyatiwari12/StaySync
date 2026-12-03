@@ -7,6 +7,7 @@ import Link from "next/link";
 import { SignupData } from "@/types/auth";
 import { Mail, Lock, User, Eye, EyeOff, AlertCircle, CheckCircle2 } from "lucide-react";
 import { getErrorMessage } from "@/lib/getErrorMessage";
+import { saveAuthSession } from "@/lib/authSession";
 import { validatePasswordStrength, getPasswordStrength, getStrengthLabel } from "@/lib/passwordValidator";
 
 interface FormErrors {
@@ -72,7 +73,7 @@ const SignupPage: FC = () => {
     try {
       setLoading(true);
       const res = await signup(form);
-      localStorage.setItem("token", res.data.token);
+      saveAuthSession(res.data);
       router.push("/tenant/dashboard");
     } catch (error: unknown) {
       setApiError(getErrorMessage(error));
