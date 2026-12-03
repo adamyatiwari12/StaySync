@@ -27,6 +27,10 @@ function sendComplaintError(res, error) {
   return res.status(500).json({ message: "Server error" });
 }
 
+function sendQueueError(res, error) {
+  return res.status(error.status).json({ message: error.message, retryable: error.retryable });
+}
+
 const getAllComplaints = async (req, res) => {
   try {
     res.json(await complaintService.listPropertyComplaints(req.user.stayId));
@@ -86,9 +90,9 @@ const triageComplaint = async (req, res) => {
     }
     res.status(202).json(await enqueueTriage(req.user.stayId, id, requestId));
   } catch (error) {
-    if (error instanceof QueueError) return res.status(error.status).json({ message: error.message });
+    if (error instanceof QueueError) return sendQueueError(res, error);
     if (error instanceof TriageError) {
-      return res.status(triageErrorStatus[error.code]).json({ message: error.message });
+      return res.status(triageErrorStatus[error.code]).json({ message: error.message, retryable: false });
     }
     sendComplaintError(res, error);
   }
@@ -103,7 +107,7 @@ const getComplaintTriageJob = async (req, res) => {
   try {
     res.json(await getTriageJob(req.user.stayId, id, jobId));
   } catch (error) {
-    if (error instanceof QueueError) return res.status(error.status).json({ message: error.message });
+    if (error instanceof QueueError) return sendQueueError(res, error);
     sendComplaintError(res, error);
   }
 };

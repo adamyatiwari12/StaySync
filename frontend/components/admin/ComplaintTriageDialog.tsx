@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { Loader2, Sparkles, X } from "lucide-react";
+import { isAxiosError } from "axios";
 import { getErrorMessage } from "@/lib/getErrorMessage";
 import { getComplaintTriageJob, requestComplaintTriage } from "@/services/complaint.services";
 import type { Complaint, ComplaintTriageJob, ComplaintTriagePriority, ComplaintTriageRecommendation } from "@/types/complaint";
@@ -22,6 +23,61 @@ const jobMessages: Record<ComplaintTriageJob["status"], string> = {
   failed: "Recommendation failed",
 };
 
+type TriageRun = { requestId: string; jobId?: number };
+
+const retryDelayMs = 2000;
+const pollDelayMs = 1000;
+const followTimeoutMs = 120_000;
+const followTimeout = Symbol("triage follow timeout");
+
+function wait(ms: number, signal: AbortSignal) {
+  if (signal.aborted) return Promise.resolve();
+
+  return new Promise<void>(resolve => {
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener("abort", finish, { once: true });
+
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    }
+  });
+}
+
+function canRetry(error: unknown, followingJob: boolean) {
+  if (!isAxiosError<{ retryable?: boolean }>(error)) return false;
+
+  const response = error.response;
+  if (response?.status === 503 && response.data?.retryable === true) return true;
+  if (!followingJob || response?.data?.retryable === false) return false;
+  return error.code === "ERR_NETWORK" || [502, 503, 504].includes(response?.status ?? 0);
+}
+
+function isTriageJob(data: ComplaintTriageJob | ComplaintTriageRecommendation): data is ComplaintTriageJob {
+  return Boolean(data && typeof data === "object" && "jobId" in data &&
+    Number.isSafeInteger(data.jobId) && data.jobId > 0 && Object.hasOwn(jobMessages, data.status));
+}
+
+function isRecommendation(data: ComplaintTriageJob | ComplaintTriageRecommendation): data is ComplaintTriageRecommendation {
+  return Boolean(data && typeof data === "object" && "priority" in data &&
+    Object.hasOwn(priorityColors, data.priority) && Array.isArray(data.evidence));
+}
+
+function readRun(key: string): TriageRun | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    const saved = JSON.parse(raw);
+    if (!saved || typeof saved.requestId !== "string" ||
+      !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(saved.requestId) ||
+      (saved.jobId !== undefined && (!Number.isSafeInteger(saved.jobId) || saved.jobId < 1))) return null;
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
 interface Props {
   complaint: Complaint;
   onClose: () => void;
@@ -33,11 +89,12 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
   const priorityHeading = useRef<HTMLHeadingElement>(null);
   const request = useRef<AbortController | null>(null);
   const [recommendation, setRecommendation] = useState<ComplaintTriageRecommendation | null>(null);
-  const requestId = useRef<string | null>(null);
-  const jobId = useRef<number | null>(null);
+  const storageKey = `staysync:triage:${complaint._id}`;
+  const [run, setRun] = useState<TriageRun | null>(() => readRun(storageKey));
   const [job, setJob] = useState<ComplaintTriageJob | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [reconnecting, setReconnecting] = useState(false);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -49,46 +106,98 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
     if (recommendation) priorityHeading.current?.focus();
   }, [recommendation]);
 
+  function saveRun(next: TriageRun | null) {
+    setRun(next);
+    try {
+      if (next) sessionStorage.setItem(storageKey, JSON.stringify(next));
+      else sessionStorage.removeItem(storageKey);
+    } catch {
+      // The current dialog can still follow jobs if storage is unavailable.
+    }
+  }
+
   async function generateRecommendation() {
     if (request.current) return;
 
     const controller = new AbortController();
+    const { signal } = controller;
     request.current = controller;
+    const deadline = setTimeout(() => controller.abort(followTimeout), followTimeoutMs);
     setError("");
     setLoading(true);
+    setReconnecting(false);
+
+    let activeRun = run;
     try {
-      if (jobId.current === null) {
-        requestId.current ??= crypto.randomUUID();
-        const { data } = await requestComplaintTriage(complaint._id, requestId.current, controller.signal);
-        if (!("jobId" in data)) {
-          setRecommendation(data);
-          return;
-        }
-        jobId.current = data.jobId;
-        setJob(data);
+      if (!activeRun) {
+        activeRun = { requestId: crypto.randomUUID() };
+        saveRun(activeRun);
+        setJob(null);
       }
 
-      const deadline = Date.now() + 120_000;
-      while (!controller.signal.aborted && Date.now() < deadline) {
-        const { data } = await getComplaintTriageJob(complaint._id, jobId.current, controller.signal);
-        setJob(data);
-        if (data.recommendation) {
-          setRecommendation(data.recommendation);
-          return;
+      while (!signal.aborted) {
+        try {
+          const jobId: number | undefined = activeRun.jobId;
+          const response: { status: number; data: ComplaintTriageJob | ComplaintTriageRecommendation } =
+            jobId === undefined
+              ? await requestComplaintTriage(complaint._id, activeRun.requestId, signal)
+              : await getComplaintTriageJob(complaint._id, jobId, signal);
+          const { status, data } = response;
+          if (signal.aborted) return;
+          if (jobId === undefined && status === 200 && isRecommendation(data)) {
+            saveRun(null);
+            setRecommendation(data);
+            return;
+          }
+          const expectedStatus = jobId === undefined ? 202 : 200;
+          if (status !== expectedStatus || !isTriageJob(data) || (jobId !== undefined && data.jobId !== jobId) ||
+              (data.status === "succeeded" && (!data.recommendation || !isRecommendation(data.recommendation)))) {
+            setError("StaySync returned an invalid triage response. Resume to try again.");
+            return;
+          }
+          if (jobId === undefined) {
+            activeRun = { ...activeRun, jobId: data.jobId };
+            saveRun(activeRun);
+          }
+          setJob(data);
+          setReconnecting(false);
+          if (data.status === "succeeded" && data.recommendation) {
+            setRecommendation(data.recommendation);
+            return;
+          }
+          if (data.status === "failed") {
+            saveRun(null);
+            setError("Triage failed. Try again to start a new job.");
+            return;
+          }
+        } catch (error) {
+          if (signal.aborted) return;
+          if (canRetry(error, activeRun.jobId !== undefined)) {
+            setReconnecting(true);
+            await wait(retryDelayMs, signal);
+            continue;
+          }
+          if (activeRun.jobId !== undefined && isAxiosError(error) && error.response?.status === 404) {
+            saveRun(null);
+            setJob(null);
+            setError("This triage job is no longer available. Generate a new recommendation.");
+            return;
+          }
+          throw error;
         }
-        if (data.status === "failed") {
-          jobId.current = null;
-          requestId.current = null;
-          throw new Error("Triage failed. Try again to start a new job.");
-        }
-        await new Promise(resolve => setTimeout(resolve, 750));
+        await wait(pollDelayMs, signal);
       }
-      if (!controller.signal.aborted) throw new Error("Triage is taking longer than expected. Retry to check its status.");
-    } catch (err: unknown) {
-      if (!controller.signal.aborted) setError(getErrorMessage(err));
+    } catch (error: unknown) {
+      if (!signal.aborted) setError(getErrorMessage(error));
     } finally {
+      clearTimeout(deadline);
       request.current = null;
-      if (!controller.signal.aborted) setLoading(false);
+      const timedOut = signal.reason === followTimeout;
+      if (timedOut) setError("Triage is taking longer than expected. Resume to check the same request.");
+      if (!signal.aborted || timedOut) {
+        setLoading(false);
+        setReconnecting(false);
+      }
     }
   }
 
@@ -169,11 +278,23 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
               </ul>
             )}
           </section>
+          <button
+            type="button"
+            onClick={() => {
+              saveRun(null);
+              setJob(null);
+              setRecommendation(null);
+            }}
+            className="rounded-lg border border-border px-4 py-2 text-sm font-medium hover:bg-background-muted"
+          >
+            Start a new recommendation
+          </button>
         </div>
       ) : (
         <div className="mt-5">
           <p className="text-sm text-text-secondary">
             Generate a suggestion for your review. StaySync sends limited complaint excerpts to OpenAI.
+            {run && " You can reopen this dialog in this tab to resume the same request."}
           </p>
           {error && <p role="alert" className="mt-3 text-sm text-error">{error}</p>}
           <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -188,11 +309,12 @@ export default function ComplaintTriageDialog({ complaint, onClose }: Props) {
               ) : (
                 <Sparkles className="size-4" aria-hidden="true" />
               )}
-              {error ? "Retry triage" : "Generate recommendation"}
+              {loading ? "Working…" : run ? "Resume triage" : error ? "Retry triage" : "Generate recommendation"}
             </button>
             {loading && (
               <p role="status" className="text-sm text-text-secondary">
-                {job ? jobMessages[job.status] : "Requesting recommendation…"}
+                {reconnecting ? "Connecting to the triage queue. This can take a moment…" :
+                  job ? jobMessages[job.status] : "Requesting recommendation…"}
               </p>
             )}
           </div>

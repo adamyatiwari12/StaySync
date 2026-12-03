@@ -2,26 +2,30 @@ const { timingSafeEqual } = require("node:crypto");
 const mongoose = require("mongoose");
 
 const requestIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const jobStatuses = new Set(["pending", "claimed", "running", "retrying", "succeeded", "failed"]);
 
 function hasValidRequestId(value) {
   return typeof value === "string" && requestIdPattern.test(value);
 }
 
 class QueueError extends Error {
-  constructor(status, message) {
+  constructor(status, message, retryable = false) {
     super(message);
     this.status = status;
+    this.retryable = retryable;
   }
 }
 
 function queueEnabled() {
-  return Boolean(process.env.KRONOS_URL);
+  return Boolean(process.env.KRONOS_URL?.trim());
 }
 
 async function requestKronos(path, options = {}) {
-  const baseUrl = process.env.KRONOS_URL?.replace(/\/$/, "");
-  const token = process.env.KRONOS_SERVICE_TOKEN;
-  if (!baseUrl || !token) throw new QueueError(503, "The triage queue is not configured");
+  const baseUrl = process.env.KRONOS_URL?.trim().replace(/\/$/, "");
+  const token = process.env.KRONOS_SERVICE_TOKEN?.trim();
+  if (!baseUrl || !token || !process.env.STAYSYNC_WORKER_TOKEN?.trim()) {
+    throw new QueueError(503, "The triage queue is not configured");
+  }
 
   let response;
   try {
@@ -32,11 +36,26 @@ async function requestKronos(path, options = {}) {
       signal: AbortSignal.timeout(5000),
     });
   } catch {
-    throw new QueueError(503, "The triage queue is temporarily unavailable");
+    throw new QueueError(503, "The triage queue is temporarily unavailable", true);
   }
   if (response.status === 404 && path) throw new QueueError(404, "Triage job not found");
+  if (response.status === 408 || response.status === 429 || response.status >= 500) {
+    throw new QueueError(503, "The triage queue is temporarily unavailable", true);
+  }
   if (!response.ok) throw new QueueError(503, "The triage queue could not accept or read the job");
-  return response.json();
+
+  let job;
+  try {
+    job = await response.json();
+  } catch {
+    throw new QueueError(503, "The triage queue returned an invalid job response", true);
+  }
+  if (!Number.isSafeInteger(job?.id) || job.id < 1 || job.id > 9_999_999_999 ||
+      !jobStatuses.has(job.status) || !Number.isSafeInteger(job.attempts) || job.attempts < 0 ||
+      (job.worker_id !== null && typeof job.worker_id !== "string") || !hasValidRequestId(job.request_id)) {
+    throw new QueueError(503, "The triage queue returned an invalid job response", true);
+  }
+  return job;
 }
 
 function jobView(job) {
@@ -72,7 +91,7 @@ async function getTriageJob(stayId, complaintId, jobId) {
 }
 
 function workerAuthorized(authorization) {
-  const token = process.env.STAYSYNC_WORKER_TOKEN;
+  const token = process.env.STAYSYNC_WORKER_TOKEN?.trim();
   if (!token || typeof authorization !== "string") return false;
   const expected = Buffer.from("Bearer " + token);
   const actual = Buffer.from(authorization);
